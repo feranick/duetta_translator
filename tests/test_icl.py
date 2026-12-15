@@ -80,3 +80,38 @@ def test_get_help_s_code_in_the_middle_and_its_names():
 def test_a_bare_number_in_a_command_s_reply_is_still_its_value():
     r = icl.parse("inst_isConnected", _raw("inst_isConnected"))
     assert r.values == ["0"] and r.code == 0
+
+
+def test_a_parameter_s_value_and_an_empty_one(fake):
+    with icl.Client("127.0.0.1", fake.port, timeout_s=2) as c:
+        v = c.ask("get node_version")
+        e = c.ask("get spg_sn")
+    assert v.ok and v.value == "1.0.0.0 - Built Apr 21 2023-13:54:32"
+    assert e.ok and e.value is None and e.values == []
+
+
+@pytest.mark.parametrize("cmd", ["inst_getInstState", "get help", "get node_version", "get spg_fitParams[3]",
+                                 "put log_commands 1", "put log_commands 0"])
+def test_duettat_icl_sends_reads_and_the_log_switch(cmd):
+    assert icl.refusal(cmd) is None
+
+
+@pytest.mark.parametrize("cmd", ["inst_lampOn", "inst_initialize", "inst_acqStart", "inst_tempOn 25", "lmb_monoMoveTo 500",
+                                 "put spg_intTime 100", "put log_commands 2", "put log_commands 1 x", "get node_id; inst_lampOn",
+                                 "shutdown", "get", "inst_firmwareUpdate", "qnw_setSetPoint 40"])
+def test_duettat_icl_refuses_everything_else(cmd):
+    assert "is not sent" in icl.refusal(cmd)
+
+
+def test_one_refused_command_sends_none(fake):
+    r = icl.run(["get node_id", "inst_lampOn"], port=fake.port, timeout_s=2)
+    assert not r["ok"] and fake.seen == []
+
+
+def test_duettat_icl_from_the_command_line(fake, capsys):
+    import json
+    from duetta_translator import cli
+    cli.main(["icl", "get node_version", "put log_commands 1", "--port", str(fake.port)])
+    out = json.loads(capsys.readouterr().out)
+    assert out["replies"][0]["values"] == ["1.0.0.0 - Built Apr 21 2023-13:54:32"]
+    assert fake.seen == ["get node_version", "put log_commands 1"]

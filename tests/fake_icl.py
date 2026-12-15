@@ -16,6 +16,14 @@ OFFLINE = {        # command -> what ICL answered before its prompt
     "get help": (b"\r\nget help | <param_name>\r\n0\r\n\r\nwhere <param_name> is one of:\r\r\n\n    node_id\r\n"
                  b"    node_version\r\n    spg_sn\r\n    spg_fitParams[0]...spg_fitParams[4]\r\n    lmb_fwVersion\r\n"
                  b"    inst_osXovers[0]...inst_osXovers[1]\r\n"),         # the real list, shortened
+    # `get <name>`, as they answered (EzSpec offline, 18:41): a value line, empty when unknown, then 0
+    "get node_id": b"\r\n1\r\n0\r\n",
+    "get node_version": b"\r\n1.0.0.0 - Built Apr 21 2023-13:54:32\r\n0\r\n",
+    "get spg_sn": b"\r\n\r\n0\r\n",
+    **{f"get spg_fitParams[{i}]": b"\r\n1\r\n0\r\n" for i in range(5)},
+    "get lmb_fwVersion": b"\r\n\r\n0\r\n",
+    "get inst_osXovers[0]": b"\r\n700\r\n0\r\n",
+    "get inst_osXovers[1]": b"\r\n440\r\n0\r\n",
 }
 UNKNOWN = b"\r\nError: Unknown command\r\n-1\r\n"           # icl.exe's words; the code is a guess (not seen yet)
 

@@ -48,7 +48,7 @@ EXTRAS = "mcp"
 # dependencies that are Windows-only by their markers: pip evaluates markers for the computer it runs on, so a build
 # on macOS or Linux would leave them out
 WINDOWS_ONLY = ["pywin32>=306", "colorama"]               # the MCP SDK's and click's, on Windows
-DOCS = ["README.md", "INSTALL.md"]                          # TEMPLATE: TESTING.md when it exists
+DOCS = ["README.md", "INSTALL.md", "TESTING.md"]            # the instrument's tests travel with the setup
 SLIM = ("numpy",)                                          # its test suite: never imported
 
 CSS = """body{font-family:Segoe UI,system-ui,sans-serif;max-width:1000px;margin:2em auto;padding:0 1em;line-height:1.5;

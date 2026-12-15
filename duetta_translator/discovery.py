@@ -26,9 +26,7 @@ import sys
 from pathlib import Path
 
 ICL_PORT = 25000                       # icl.exe's command channel (QTcpServer::listen(Any, 25000)); data on 25001
-READ_ONLY = ("inst_isConnected", "inst_getHdwInitState", "inst_getInstState", "inst_status", "inst_configuration",
-             "inst_busyFlags", "inst_getErrorLog", "lmb_lampStatus",   # ICL's queries (ibl.dll sends them as is)
-             "get help")                                  # ICL's parameter list ("usage: get help | <param_name>")
+from .icl import READ_QUERIES as READ_ONLY   # ICL's queries (ibl.dll sends them as is), `get help` its parameter list
 MATCH = re.compile(r"horiba|ezspec|duetta|^icl", re.I)      # folders
 PROCESS = re.compile(r"horiba|ezspec|^icl", re.I)          # processes: not "duetta" (duettat itself)
 EZSPEC_EXE = re.compile(r"[\\/]ezspec[\\/](launcher|developermode)\.exe$|ezspec[^\\/]*\.exe$", re.I)

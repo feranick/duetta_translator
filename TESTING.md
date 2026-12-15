@@ -1,0 +1,26 @@
+# duettat: tests at the instrument
+
+One row per test, written before it is run; results go in `planning.md` (section 1 for the probes, section 3 for the
+phases), with the date and the version. The tests in `tests/` run anywhere, on the simulator and a fake ICL that
+answers with ICL's own bytes (`pytest`); these need the instrument PC. **Remote?**: whether a person must be at the
+Duetta (the rest runs over Remote Desktop or SSH).
+
+`duettat icl "<command>" ...` sends only ICL's read-only queries, `get <parameter>` and `put log_commands 0|1`;
+anything else is refused before anything is sent (planning.md section 1).
+
+## Phase 0: the PC and ICL, the Duetta off (2026-12-15; planning.md section 1, probes 1-5)
+
+| Test | Steps | Passed if | Remote? |
+|---|---|---|---|
+| P1-P5 | `duettat probe`: EzSpec closed; its start page; its acquisition interface offline; with 2026.12.15.3 and .4 | done: ICL answers on 25000 offline, every query and parameter read (planning.md) | no |
+| L0 | EzSpec offline in its acquisition interface: `duettat icl "get log_commands" "put log_commands 1" "get log_commands" "inst_getInstState"`, then find ICL's log: `Get-ChildItem -Recurse $env:APPDATA, $env:LOCALAPPDATA, "$env:USERPROFILE\Documents" -Filter icl_log*.txt -ErrorAction SilentlyContinue \| Sort-Object LastWriteTime \| Select-Object -Last 5 FullName, LastWriteTime`; then `duettat icl "put log_commands 0" "get log_commands"` | the put answers code 0, `get log_commands` reads 1 then 0; the newest log (if one is written offline) shows the commands | no |
+
+## Phase 1: reading, the Duetta on (2026-12-16)
+
+| Test | Steps | Passed if | Remote? |
+|---|---|---|---|
+| R1 | The Duetta switched on (front button blue), EzSpec in its acquisition interface, the instrument initialized: `duettat probe` | `duetta_usb` present; ICL's `inst_isConnected` 1, `inst_status` and `inst_configuration` answer (code 0), `lmb_*` and `spg_*` filled (firmware 2.78 and FPGA A.015 as the factory log, the CCD found, `spg_fitParams` not all 1) | someone to switch it on |
+| R2 | Beside R1: a screenshot of EzSpec's View > Status (and the lamp's state) | every value EzSpec shows is in R1's output, in the same words or numbers | no |
+| R3 | `duettat icl "put log_commands 1"`; in EzSpec: an **absorbance spectrum** (New Method > Absorbance and Transmission > Spectra, EzSpec's defaults, Mode Both) on a water cuvette, then an **emission spectrum** (EzSpec's Water Raman: excitation 350 nm, emission 365-500 nm, band passes 5 nm, 20 s, 2 accumulations); then `duettat icl "put log_commands 0"` | both data folders hold `icl_log.txt` with every command EzSpec sent (`inst_appendAcqSet ...`, `inst_acqStart`...) and their replies; the folders (`icl_log.txt`, `.ezspec_method`, `.ezspec_data`, `.ezspec_raw`) copied to the Mac for planning.md | someone to load the cuvette |
+| R4 | From the Mac, while EzSpec runs: `ssh <user>@<pc> duettat icl inst_getInstState "get node_version"` | ICL answers over SSH (another Windows session): duettat needs no bridge in the desktop session for ICL | no |
+| R5 | EzSpec closed, the Duetta still on: `duettat probe` | record: is `icl.exe` still running (does ICL outlive EzSpec)? is the Duetta present in Windows? | no |

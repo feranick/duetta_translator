@@ -158,3 +158,37 @@ def parameter_names(help_reply: Reply) -> list[str]:
         elif re.fullmatch(r"\w+", v):
             names.append(v)
     return names
+
+
+# What `duettat icl` may send (planning.md section 1): ICL's read-only queries, any parameter read, and ICL's own
+# command logging on or off (Nicola, 2026-12-15). Nothing that sets, moves, lights, heats or starts.
+READ_QUERIES = ("inst_isConnected", "inst_getHdwInitState", "inst_getInstState", "inst_status", "inst_configuration",
+                "inst_busyFlags", "inst_getErrorLog", "lmb_lampStatus", "get help")
+_GET = re.compile(r"get \w+(\[\d+\])?")
+_LOG = re.compile(r"put log_commands [01]")
+
+
+def refusal(command: str) -> str | None:
+    """None if `duettat icl` may send this command; else why not."""
+    if command in READ_QUERIES or _GET.fullmatch(command) or _LOG.fullmatch(command):
+        return None
+    return (f"{command!r} is not sent: `duettat icl` sends only ICL's read-only queries ({', '.join(READ_QUERIES)}), "
+            "`get <parameter>` and `put log_commands 0|1` (planning.md section 1)")
+
+
+def run(commands: list[str], host: str = "127.0.0.1", port: int | None = None, timeout_s: float = 5.0) -> dict:
+    """`duettat icl`: each command checked first (all refused if one is), then sent in order; the replies parsed."""
+    refused = [r for r in (refusal(c) for c in commands) if r]
+    if refused:
+        return {"ok": False, "errors": refused}
+    out = {"ok": True, "address": f"{host}:{port or PORT}", "replies": []}
+    try:
+        with Client(host, port or PORT, timeout_s) as c:
+            out["hello"] = c.hello.strip()
+            for cmd in commands:
+                r = c.ask(cmd)
+                out["replies"].append({"command": cmd, **r.said(), "raw": r.raw})
+                out["ok"] = out["ok"] and r.ok
+    except IclError as ex:
+        return {**out, "ok": False, "errors": [str(ex)]}
+    return out

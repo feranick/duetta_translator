@@ -191,6 +191,23 @@ and the Duetta initialized. Beside it: a screenshot of EzSpec's About and of its
    `lmb_serialNum`, `lmb_storage`); `inst_logMask`, `inst_osXovers[0..1]`, `inst_forceLmbV`. 2026.12.15.4 reads
    each with `get <name>` (read only).
 
+5. **The parameters, read** (setup 2026.12.15.4, 18:41): every `get <name>` answered, code 0, a value line (empty
+   when unknown): `node_id` 1, `node_alias` "ICL", `node_descript` "Instrument Control Library", `node_version`
+   "1.0.0.0 - Built Apr 21 2023-13:54:32", `node_api_ver` 220, **`log_commands` 0**; the spectrograph absent
+   (`spg_nFound` 0, `spg_devIndex` -1, `spg_version` and `spg_sn` empty), its defaults `spg_intTime` 500,
+   `spg_interval` 1000, `spg_gain` 0, `spg_speed` 0, `spg_avgs` 0, `spg_xbinSize` 1, `spg_conv2Wave` 1,
+   `spg_shutterOpen` 1, `spg_fitParams[0..4]` all 1 (a placeholder, not a calibration); no accessory (`qnw_info`
+   empty, set points 0, stirrer 100-1000); the board not open (`lmb_*` empty, `lmb_instrType` 0);
+   **`inst_osXovers` 700 and 440** (likely the order-sorting filters' crossovers, nm). Units are not said by ICL:
+   to be learned with the instrument (`spg_intTime` 500 is probably ms).
+
+   **Decided (Nicola, 2026-12-15): ICL's command log on for tomorrow's spectra.** `log_commands` (0 now) suggests ICL
+   can log every command it receives; set to 1 (`put log_commands 1`: ICL's own logging, nothing of the
+   instrument), EzSpec's own command stream for one absorbance spectrum and one emission spectrum should land in
+   `icl_log.txt`: the exact sequence duettat must send. Put back to 0 after. 2026.12.15.5 adds `duettat icl` to
+   send it (read-only queries, `get`, and this switch only: `icl.refusal`), and TESTING.md (L0 tonight, R1-R5
+   tomorrow).
+
 Next, with the Duetta on (2026-12-16): EzSpec's acquisition interface with the instrument initialized, then
 `duettat probe` (every query should then answer; `inst_configuration` is the instrument's own description); then
 EzSpec closed, the Duetta on: is it present in Windows, and does ICL stop with EzSpec?

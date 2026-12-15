@@ -181,6 +181,9 @@ def main(argv=None) -> int:
     p.add_argument("--sim", action="store_true", help="serve the simulated instrument")
     p = sub.add_parser("probe", help="everything readable about the instrument, as JSON (to paste)")
     p.add_argument("--direct", action="store_true", help="from this process, not through a running bridge")
+    p = sub.add_parser("icl", help="ICL's read-only queries, get <parameter>, put log_commands 0|1 (planning.md)")
+    p.add_argument("commands", nargs="+", help='each one ICL command, quoted: "get node_version"')
+    p.add_argument("--port", type=int, default=0)
     p = sub.add_parser("connect", help="the Claude app's entry for another computer: duettat-mcp over SSH")
     p.add_argument("--user", help="the account to log in as (default this one)")
     p.add_argument("--host", help="this PC's name as the other computer reaches it (default its full name)")
@@ -209,6 +212,9 @@ def main(argv=None) -> int:
             return cmd_connect(a)
         if a.cmd == "probe":
             return cmd_probe(a)
+        if a.cmd == "icl":                                 # duettat's own (planning.md section 1), not the template's
+            from . import icl
+            return _out(icl.run(a.commands, port=a.port or None))
         if a.cmd == "admin":
             return cmd_admin(a)
         if a.cmd == "admin-feed":
