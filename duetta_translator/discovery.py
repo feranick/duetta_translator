@@ -147,8 +147,24 @@ def icl(port: int | None = None, host: str = "127.0.0.1", queries=READ_ONLY, tim
                 except I.IclError as ex:
                     out["queries"][q] = {"error": str(ex)}
                     break
+                if q == "get help" and r.code == 0:
+                    out["parameters"] = _parameters(c, I.parameter_names(r))
     except I.IclError as ex:
         return {**out, "error": str(ex)}
+    return out
+
+
+def _parameters(c, names) -> dict:
+    """Each parameter `get help` listed, read with `get <name>` (read only: "usage: get help | <param_name>")."""
+    from . import icl as I
+    out = {}
+    for n in names:
+        try:
+            r = c.ask(f"get {n}")
+        except I.IclError as ex:
+            out[n] = {"error": str(ex)}
+            break
+        out[n] = {**r.said(), "raw": r.raw}
     return out
 
 

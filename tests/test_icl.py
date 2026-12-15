@@ -68,3 +68,15 @@ def test_no_icl_says_where_it_comes_from():
     s.close()
     with pytest.raises(icl.IclError, match="acquisition interface"):
         icl.Client("127.0.0.1", port, timeout_s=1).open()
+
+
+def test_get_help_s_code_in_the_middle_and_its_names():
+    r = icl.parse("get help", _raw("get help"))
+    assert r.ok and r.code == 0 and r.values[0] == "get help | <param_name>"
+    assert icl.parameter_names(r) == ["node_id", "node_version", "spg_sn"] + [f"spg_fitParams[{i}]" for i in range(5)] + [
+        "lmb_fwVersion", "inst_osXovers[0]", "inst_osXovers[1]"]
+
+
+def test_a_bare_number_in_a_command_s_reply_is_still_its_value():
+    r = icl.parse("inst_isConnected", _raw("inst_isConnected"))
+    assert r.values == ["0"] and r.code == 0

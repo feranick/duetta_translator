@@ -30,7 +30,10 @@ def test_icl_keeps_the_hello_and_each_answer_and_sends_only_read_only_queries(fa
     assert r["answered"] and "Remote Command Interface server: (ICL)" in r["hello"]
     assert r["queries"]["inst_getInstState"]["values"] == ["Unknown"]
     assert r["queries"]["inst_status"]["code"] == -102 and "not initialized" in r["queries"]["inst_status"]["raw"]
-    assert seen == list(discovery.READ_ONLY)
+    names = ["node_id", "node_version", "spg_sn"] + [f"spg_fitParams[{i}]" for i in range(5)] + [
+        "lmb_fwVersion", "inst_osXovers[0]", "inst_osXovers[1]"]
+    assert seen == list(discovery.READ_ONLY) + [f"get {n}" for n in names]      # then each parameter, read only
+    assert list(r["parameters"]) == names
     assert all(q.startswith(("inst_", "lmb_", "get ")) and not any(w in q for w in ("set", "On", "Off", "Start", "move", "Open", "put"))
                for q in discovery.READ_ONLY)                    # nothing that sets, moves, lights or starts
 

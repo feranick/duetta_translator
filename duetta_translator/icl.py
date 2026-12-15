@@ -61,6 +61,13 @@ def parse(command: str, raw: str) -> Reply:
     r = Reply(command=command, raw=raw)
     if lines and re.fullmatch(r"-?\d+", lines[-1]):
         r.code = int(lines.pop())
+    elif command.startswith(("get ", "put ")):
+        # the parameter interface prints its code in the middle: "get help | <param_name>", "0", then the list
+        # (`get help` at the PC, 2026-12-15): the first bare number is the code, text on both sides values
+        for i, ln in enumerate(lines):
+            if re.fullmatch(r"-?\d+", ln):
+                r.code = int(lines.pop(i))
+                break
     for ln in lines:
         m = _LEVEL.match(ln)
         if m and m.group(1) == "E":
@@ -134,3 +141,20 @@ class Client:
                 raise IclError("ICL closed the connection")
             buf += b
         return buf.decode("utf-8", "replace")[: -len(PROMPT)]
+
+
+def parameter_names(help_reply: Reply) -> list[str]:
+    """The names `get help` lists, a vector's written out: "spg_fitParams[0]...spg_fitParams[4]" is five names."""
+    names, on = [], False
+    for v in help_reply.values:
+        if v.startswith("where <param_name> is one of"):
+            on = True
+            continue
+        if not on:
+            continue
+        m = re.fullmatch(r"(\w+)\[(\d+)\]\.\.\.\1\[(\d+)\]", v)
+        if m:
+            names += [f"{m.group(1)}[{i}]" for i in range(int(m.group(2)), int(m.group(3)) + 1)]
+        elif re.fullmatch(r"\w+", v):
+            names.append(v)
+    return names

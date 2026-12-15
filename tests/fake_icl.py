@@ -12,6 +12,10 @@ OFFLINE = {        # command -> what ICL answered before its prompt
     "inst_configuration": b"\r\n\r\n[E]: instrument_abstraction::_getInstConfigOrStatus - instrument not initialized!\r\n-102\r\n",
     "inst_busyFlags": b"\r\n0\r\n0\r\n",
     "lmb_lampStatus": b"\r\n0\r\n0\r\n[E]: LMB not open!\r\n-203\r\n",
+    "inst_getErrorLog": b"\r\n0\r\n",
+    "get help": (b"\r\nget help | <param_name>\r\n0\r\n\r\nwhere <param_name> is one of:\r\r\n\n    node_id\r\n"
+                 b"    node_version\r\n    spg_sn\r\n    spg_fitParams[0]...spg_fitParams[4]\r\n    lmb_fwVersion\r\n"
+                 b"    inst_osXovers[0]...inst_osXovers[1]\r\n"),         # the real list, shortened
 }
 UNKNOWN = b"\r\nError: Unknown command\r\n-1\r\n"           # icl.exe's words; the code is a guess (not seen yet)
 

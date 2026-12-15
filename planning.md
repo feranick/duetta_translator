@@ -83,8 +83,8 @@ learned, here.
   settings: `icl_settings.ini`; its log: `icl_log.txt` (in each data folder: what ICL did, step by step).
 - **It listens on every network interface** (`QHostAddress::Any`), with no sign of authentication: anyone who reaches
   the PC's port 25000 could command the lamp, the Peltier or an acquisition. The probe reports the listen addresses
-  (`listen_addresses`). **For Nicola:** whether duettat's setup adds a Windows Firewall rule blocking 25000-25001 from
-  other computers (the facility's PC is on the network).
+  (`listen_addresses`). **Decided (Nicola, 2026-12-15): the firewall is left as it
+  is for now**; duettat's setup adds no rule for 25000-25001 (to revisit before users arrive).
 - **EzSpec starts icl.exe itself** (`CRClient::startIclProcess`), and shuts down an ICL already running first.
 - **Its commands** (icl.exe's tables; `ibl.dll`'s formats in brackets, which is how EzSpec sends them):
   - `inst_*`, the instrument as a whole: `inst_isConnected`, `inst_initialize`, `inst_uninitialize`,
@@ -179,6 +179,17 @@ and the Duetta initialized. Beside it: a screenshot of EzSpec's About and of its
    prompt and parsed: values, `[E]` errors, the code, the raw text kept), tested against `tests/fake_icl.py`, which
    answers with these bytes; the probe asks two more read-only queries, `get help` (ICL's parameter list) and
    `inst_getErrorLog`, and counts `developermode.exe` as EzSpec.
+
+4. **The same, with setup 2026.12.15.3** (18:33): every query parsed; `inst_getErrorLog` empty (code 0); **`get help`
+   lists ICL's parameters** (its reply puts the code in the middle: the usage line, `0`, then the list):
+   `node_id`, `node_alias`, `node_descript`, `node_version`, `node_api_ver`, `log_commands`; the spectrograph
+   (`spg_logMask`, `spg_nFound`, `spg_devIndex`, `spg_version`, `spg_pi`, `spg_sn`, `spg_fitParams[0..4]`,
+   `spg_gain`, `spg_speed`, `spg_triggerType`, `spg_risingEdge`, `spg_intTime`, `spg_interval`, `spg_canAvg`,
+   `spg_avgs`, `spg_xbinSize`, `spg_conv2Wave`, `spg_shutterOpen`, `spg_snapCount`); the accessory (`qnw_logMask`,
+   `qnw_info`, `qnw_minSetPoint`, `qnw_maxSetPoint`, `qnw_probePres`, `qnw_minStrSpd`, `qnw_maxStrSpd`); the board
+   (`lmb_logMask`, `lmb_instrType`, `lmb_fwVersion`, `lmb_fpgaVersion`, `lmb_boardRev`, `lmb_sysId`,
+   `lmb_serialNum`, `lmb_storage`); `inst_logMask`, `inst_osXovers[0..1]`, `inst_forceLmbV`. 2026.12.15.4 reads
+   each with `get <name>` (read only).
 
 Next, with the Duetta on (2026-12-16): EzSpec's acquisition interface with the instrument initialized, then
 `duettat probe` (every query should then answer; `inst_configuration` is the instrument's own description); then
