@@ -30,6 +30,8 @@ READ_ONLY = ("inst_isConnected", "inst_getHdwInitState", "inst_getInstState", "i
              "inst_busyFlags", "lmb_lampStatus")         # ICL's queries (ibl.dll sends them as is): nothing else is sent
 MATCH = re.compile(r"horiba|ezspec|duetta|^icl", re.I)      # folders
 PROCESS = re.compile(r"horiba|ezspec|^icl", re.I)          # processes: not "duetta" (duettat itself)
+EZSPEC_EXE = re.compile(r"[\\/]ezspec[\\/]launcher\.exe$|ezspec[^\\/]*\.exe$", re.I)   # EzSpec's program: EzSpec\\launcher.exe
+DUETTA_USB = "VID_0C9B&PID_0416"                        # "HORIBA Scientific Duetta" (hjycyusb3devs.inf)
 MAX_FILES = 300                        # names listed under HORIBA's folders, at most
 SHOWN = (".exe", ".dll", ".json", ".xml", ".config", ".ini", ".txt", ".ezspec_method")
 
@@ -44,7 +46,8 @@ def folders(roots: list[Path] | None = None, depth: int = 4) -> dict:
     found, files, n = [], [], 0
     for root in roots if roots is not None else _roots():
         try:
-            tops = [p for p in root.iterdir() if p.is_dir() and MATCH.search(p.name)]
+            tops = [p for p in root.iterdir() if p.is_dir() and MATCH.search(p.name)
+                    and not p.name.lower().startswith("duettat")]          # not duettat's own install
         except OSError:
             continue
         for top in tops:
@@ -62,15 +65,15 @@ def folders(roots: list[Path] | None = None, depth: int = 4) -> dict:
                             files.append({"path": str(p), "error": str(ex)})
                         n += 1
     out = {"folders": found, "files": files, "files_cut": n >= MAX_FILES,
-           "ezspec_exe": [f["path"] for f in files if re.search(r"ezspec[^\\/]*\.exe$", f["path"], re.I)],
+           "ezspec_exe": [f["path"] for f in files if EZSPEC_EXE.search(f["path"])],
            "icl_exe": [f["path"] for f in files if re.search(r"[\\/]icl[^\\/]*\.exe$", f["path"], re.I)]}
     for f in files:
         name = Path(f["path"]).name.lower()
-        if name.endswith(".ini") and "icl" in name and f.get("bytes", 1 << 20) <= 16384:
+        if name.endswith(".ini") and f.get("bytes", 1 << 20) <= 16384:            # ICL's, the service report's...
             try:
-                out.setdefault("icl_settings", {})[f["path"]] = Path(f["path"]).read_text(errors="replace")
+                out.setdefault("settings", {})[f["path"]] = Path(f["path"]).read_text(errors="replace")
             except OSError as ex:
-                out.setdefault("icl_settings", {})[f["path"]] = f"error: {ex}"
+                out.setdefault("settings", {})[f["path"]] = f"error: {ex}"
         if f["path"].lower().endswith(os.sep + "id.txt") and f.get("bytes", 1 << 20) <= 4096:
             try:
                 out.setdefault("id_txt", {})[f["path"]] = Path(f["path"]).read_text(errors="replace").strip()
@@ -89,10 +92,7 @@ def processes(ports: bool = True) -> list[dict]:
         if p.info["pid"] == os.getpid() or not (PROCESS.search(name) or re.search(r"horiba|ezspec", exe, re.I)):
             continue
         item = {"name": name, "pid": p.info["pid"], "exe": exe, "user": p.info.get("username")}
-        try:
-            item["session"] = getattr(p, "session_id", lambda: None)() if sys.platform == "win32" else None
-        except Exception:  # noqa: BLE001
-            pass
+        item["session"] = _session(p.info["pid"])
         if ports:
             try:
                 conns = [c for c in p.net_connections(kind="inet") if c.status == psutil.CONN_LISTEN]
@@ -104,13 +104,23 @@ def processes(ports: bool = True) -> list[dict]:
     return out
 
 
+def _session(pid: int):
+    """The Windows desktop session a process runs in (ProcessIdToSessionId; psutil has none), or None."""
+    if sys.platform != "win32":
+        return None
+    import ctypes
+    sid = ctypes.c_ulong()
+    return sid.value if ctypes.windll.kernel32.ProcessIdToSessionId(pid, ctypes.byref(sid)) else None
+
+
 def usb_devices(timeout_s: float = 30) -> list[dict]:
-    """The PC's present devices whose name or maker says HORIBA or Duetta, as Device Manager lists them."""
+    """HORIBA's devices Windows knows (HORIBA's USB vendor id 0C9B, or a HORIBA, Jobin Yvon or Duetta name), present
+    now or not (`Present`): an absent Duetta with its driver installed is a Duetta switched off or unplugged."""
     if sys.platform != "win32":
         return []
-    ps = ("Get-PnpDevice -PresentOnly | Where-Object { $_.FriendlyName -match 'HORIBA|Duetta' -or "
-          "$_.Manufacturer -match 'HORIBA' } | Select-Object FriendlyName,Manufacturer,Class,Status,InstanceId | "
-          "ConvertTo-Json -Compress")
+    ps = ("Get-PnpDevice | Where-Object { $_.InstanceId -match 'VID_0C9B' -or $_.FriendlyName -match "
+          "'HORIBA|Duetta|Jobin|Compact CCD' -or $_.Manufacturer -match 'HORIBA|Jobin' } | "
+          "Select-Object FriendlyName,Manufacturer,Class,Status,Present,InstanceId | ConvertTo-Json -Compress")
     r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", ps], capture_output=True,
                        text=True, timeout=timeout_s, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     if r.returncode != 0:
@@ -173,7 +183,10 @@ def inventory() -> dict:
     """Everything above, each part on its own."""
     procs = _part(processes)
     ports = sorted({port for p in procs for port in p.get("listens", [])} if isinstance(procs, list) else set())
-    return {"platform": sys.platform, "processes": procs, "install": _part(folders), "usb": _part(usb_devices),
+    usb = _part(usb_devices)
+    duetta = ([d for d in usb if DUETTA_USB in (d.get("InstanceId") or "").upper()] if isinstance(usb, list) else [])
+    return {"platform": sys.platform, "processes": procs, "install": _part(folders), "usb": usb,
+            "duetta_usb": {"known": bool(duetta), "present": any(d.get("Present") for d in duetta)},
             "icl": _part(icl),
             "other_ports": [_part(icl, port, "127.0.0.1", ()) for port in ports if port not in (ICL_PORT, ICL_PORT + 1)]}
 
@@ -183,5 +196,7 @@ def brief() -> dict:
     procs = _part(processes, False)
     if not isinstance(procs, list):
         return {"processes_error": procs.get("error")}
-    return {"ezspec_running": any(re.search(r"ezspec", p["name"], re.I) for p in procs),
+    return {"ezspec_running": any(EZSPEC_EXE.search(p.get("exe") or "") or re.search(r"ezspec", p["name"], re.I)
+                                  for p in procs),
+            "icl_running": any(p["name"].lower() == "icl.exe" for p in procs),
             "horiba_processes": sorted({p["name"] for p in procs})}

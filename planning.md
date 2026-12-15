@@ -141,6 +141,24 @@ listen addresses, Device Manager's HORIBA devices, and ICL on 25000: its hello a
 `inst_busyFlags`, `lmb_lampStatus`. Run it twice: with EzSpec closed (ICL should not answer), then with EzSpec open
 and the Duetta initialized. Beside it: a screenshot of EzSpec's About and of its status (View > Status).
 
+### The first probes at the PC (2026-12-15, setup 2026.12.15.1; Nicola)
+
+1. **EzSpec closed:** EzSpec installed in `C:\Program Files\HORIBA Scientific\EzSpec` (with `icl.exe`, the
+   examples, `launcher.exe`), drivers in `...\HORIBA Scientific\Drivers`, `C:\ProgramData\HORIBA
+   Scientific\EzSpec\instrument\` holding `id.txt` ("Duetta") and `serviceReport_Settings.ini` (no corrections
+   backup there yet). No HORIBA process; ICL refused on 25000 (as expected); no HORIBA USB device listed.
+2. **EzSpec open on its start page** (the Apps: EzSpec, Protein A280, Pass/Fail, DiscoverEEM, DNA/RNA Purity,
+   Concentration Curve; "User: ferralis"): only `launcher.exe` runs (account `WIN\ferralis`); **no `icl.exe` yet**:
+   EzSpec starts ICL later, presumably on entering its acquisition interface (the EZ button). ICL still refused on
+   25000; no HORIBA USB device listed.
+   The probe's own gaps, fixed in 2026.12.15.2: EzSpec's program is `launcher.exe` (the probe looked for
+   `EzSpec*.exe`); the USB query listed only present devices by name, so an empty list could not tell a Duetta
+   switched off from one Windows does not know (now: HORIBA's devices present or not, by vendor id 0C9B too, and
+   `duetta_usb`); the session was always null.
+
+Next (setup 2026.12.15.2): the Duetta switched on, EzSpec in its acquisition interface (EZ), then `duettat probe`;
+and once with the Duetta on and EzSpec closed (does Windows list it as present?).
+
 ## 2. The study kinds
 
 Not decided. Read-only kinds first (NEW_TRANSLATOR.md step 10). The manual's acquisitions, as candidates: an

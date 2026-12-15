@@ -69,16 +69,19 @@ def test_folders_find_ezspec_icl_its_settings_and_the_instrument_id(tmp_path):
     ez = root / "HORIBA Scientific" / "EzSpec"
     (ez / "instrument").mkdir(parents=True)
     (ez / "instrument" / "id.txt").write_text("Duetta\n")
-    (ez / "EzSpec.exe").write_bytes(b"MZ")
+    (ez / "launcher.exe").write_bytes(b"MZ")                          # EzSpec's program
     (ez / "icl.exe").write_bytes(b"MZ")
     (ez / "icl_settings.ini").write_text("[remote]\nport=25000\n")
+    duettat = root / "duettat"                                          # duettat's own install: not HORIBA's
+    duettat.mkdir()
+    (duettat / "connect.txt").write_text("x")
     (root / "Other Vendor").mkdir()
     (root / "Other Vendor" / "x.exe").write_bytes(b"MZ")
     f = discovery.folders([root, tmp_path / "missing"])
     assert f["folders"] == [str(root / "HORIBA Scientific")]
     assert f["ezspec_exe"] and f["icl_exe"]
     assert list(f["id_txt"].values()) == ["Duetta"]
-    assert "port=25000" in list(f["icl_settings"].values())[0]
+    assert "port=25000" in list(f["settings"].values())[0]
     assert not any("Other Vendor" in x["path"] for x in f["files"])
 
 
@@ -110,3 +113,22 @@ def test_off_the_simulator_local_is_unchosen_read_only(monkeypatch):
 def test_processes_leave_out_duettat_itself():
     import os
     assert all(p["pid"] != os.getpid() and not p["name"].lower().startswith("duettat") for p in discovery.processes())
+
+
+def test_status_sees_ezspec_by_its_launcher_and_icl(monkeypatch):
+    procs = [{"name": "launcher.exe", "exe": r"C:\Program Files\HORIBA Scientific\EzSpec\launcher.exe", "pid": 1},
+             {"name": "icl.exe", "exe": r"C:\Program Files\HORIBA Scientific\EzSpec\icl.exe", "pid": 2}]
+    monkeypatch.setattr(discovery, "processes", lambda ports=True: procs)
+    b = discovery.brief()
+    assert b["ezspec_running"] and b["icl_running"]
+    monkeypatch.setattr(discovery, "processes", lambda ports=True: procs[1:])
+    assert not discovery.brief()["ezspec_running"]
+
+
+def test_the_duetta_s_usb_device_is_told_apart_present_or_not(monkeypatch):
+    dev = {"FriendlyName": "HORIBA Scientific Duetta", "InstanceId": "USB\\VID_0C9B&PID_0416\\DU1", "Present": False}
+    monkeypatch.setattr(discovery, "usb_devices", lambda: [dev])
+    monkeypatch.setattr(discovery, "icl", lambda *a, **k: {"answered": False})
+    assert discovery.inventory()["duetta_usb"] == {"known": True, "present": False}
+    monkeypatch.setattr(discovery, "usb_devices", lambda: [{**dev, "Present": True}])
+    assert discovery.inventory()["duetta_usb"] == {"known": True, "present": True}
