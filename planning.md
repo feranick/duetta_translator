@@ -1,0 +1,154 @@
+# duettat: planning
+
+What is decided, what is next, and what was found at the instrument (with the date and the request id), newest last.
+
+## 0. Setting up (NEW_TRANSLATOR.md steps 1-6)
+
+**2026-12-15, steps 1-4 done by Claude** (the repository held only `.gitignore`), in the Linux VM of Nicola's Mac,
+Python 3.14.10, Copier run non-interactively with the answers below (`--defaults --overwrite`): the template's
+`.gitignore` replaced the earlier one, whose entries it already covers.
+
+| Name | Value | Why |
+|---|---|---|
+| labt tag | 2026.12.15.5 | the newest on 2026-12-15 |
+| `tool` | `duettat` | Nicola's name for it |
+| `title`, `instrument_name`, `software` | "the Duetta", `Duetta`, `EzSpec` | `instrument_name`: the label's name if the facility uses another (a `copier update -d instrument_name=...`) |
+| `package` | `duetta_translator` | the repository's name (as dsxt's `dsx_translator`) |
+| `prefix` | `DUETTAT` | |
+| `port` | **8953** | taken: 8643 ls6t, 8773 phnt, 8873 dsxt, 8913 ftirt, 8923 instront, 8933 innot, 8943 psat (psat's `.copier-answers.yml`: not yet in labt's `NEW_TRANSLATOR.md` table) |
+| `version` | 2026.12.15.1 | |
+
+Step 4, on the simulator: `pytest` 50 passed, 1 skipped (NSIS) as generated; the examples from the command line
+(request `20261215_214340_049_e711`: the go-ahead asked and answered, finished, `position_mm` put back to 0.0);
+`duettat-mcp` over stdio from an MCP client (8 tools, the examples valid). The Claude app's own entry with the
+simulator: at step 6.3, with the setup.
+
+**For labt** (its next version): the port table in `NEW_TRANSLATOR.md` step 2 lacks 8943 (psat) and 8953 (duettat).
+
+**Step 6, next** (Nicola): the first tag (2026.12.15.1) builds the setup; at the PC as Administrator: the setup, Start >
+duettat > duettat session, `duettat connect` for the Claude app's entry, the examples from the chat with
+`DUETTAT_MODE=sim`, `operator.chat_answers` on for development, `duettat admin init`, the profile reviewed, a session
+paired. Then, without `DUETTAT_MODE=sim`: `duettat probe`, its output pasted here (section 1, "The first probe").
+
+## 1. The control surface
+
+### What is known (2026-12-15: online, then the Duetta's software from Nicola)
+
+**The instrument** (HORIBA's page; the manual, "Duetta with EZ Spec Operation Manual", 5700004252 Rev 1.4.3, MIT
+Breakerspace's copy: https://breakerspace.mit.edu/assets/img/tutorials/uv-vis/Duetta-with-EZ-Spec-Operation-Manual-5700004252-Rev-1.4.3.pdf).
+A fluorescence and absorbance spectrometer (not only UV-Vis): 75 W xenon lamp and a single-grating excitation
+monochromator (250-1000 nm); emission on a cooled CCD spectrograph (250-1100 nm, integration 0.05-600 s); absorbance
+on a silicon photodiode (250-1000 nm, 0-2 A, integration 1 ms-600 s); band passes 1, 2, 3, 5, 10, 20 nm (AutoSlit);
+filter wheels moved by the software; SampleSnap holders that identify themselves (1- and 4-position Peltier, -15 to
++105/+110 °C, and others); a lamp-panel interlock, a 5-minute lamp lockout, an hour's warm-up, each ignition counted
+as an hour of lamp life. The PC: Windows 10/11 64-bit, EzSpec 1.4 (patch 1.4.3.3 on HORIBA's site), one USB cable.
+
+**EzSpec** (the manual): no API, scripting, command line or macros are described. What it automates by itself: Batch
+Repetitions (the whole method repeated, 1-10,000 s apart), an external TTL trigger (BNC at the back), the Apps
+(concentration curve, A260/A280, Pass/Fail, Protein A280, DiscoverEEM). Its files: `.ezspec_method`, `.ezspec_data`,
+`.ezspec_raw`, and **`icl_log.txt` at every run, "a log of every hardware step"**; exports `.txt` (tab-separated),
+`.spc`, `.jpg`, `.dat` (EEMs). The instrument's corrections live on its own USB drive (`corrections.ezspec_data`),
+backed up in `C:\ProgramData\HORIBA Scientific\EzSpec\instrument\` with `id.txt`. Device Manager names two devices:
+"HORIBA Scientific Duetta" and "HORIBA Scientific Compact CCD FL". With no instrument EzSpec runs in emulation
+("SampleSnap-4Pelt", lamp "Emulating"): a way to try a control surface away from the instrument.
+
+**HORIBA's EzSpec-SDK** (released 2026-02-19; https://github.com/HORIBAEzSpecSDK; Python package `horiba-sdk` 1.0.4,
+MIT, installs on Python 3.14): it drives **ICL** ("instrument control layer", `C:\Program Files\HORIBA
+Scientific\SDK\icl.exe`, licensed and sold separately) over a WebSocket at `ws://127.0.0.1:25010`, JSON
+`{id, command, parameters}` answered `{id, command, results, errors}`. Its commands: `icl_info`, `icl_shutdown`,
+`icl_binMode`, `mono_*` (gratings, slits, filter wheels, shutters, mirrors), `ccd_*` (exposure, gain, ROI,
+acquisition, chip temperature), `saq3_*` (SpectrAcq3). Its supported devices: MicroHR and iHR monochromators;
+Syncerity, Synapse, SynapsePlus, SynapseEM, Symphony II CCDs; SpectrAcq3. **The Duetta is not among them.**
+
+**The link between them:** EzSpec's `icl_log.txt` says EzSpec runs on an ICL too. It does, its own (next):
+the same name and the same `ccd_*`/`mono_*` families, a different transport.
+
+### EzSpec's own ICL (2026-12-15, from EzSpec 1.4.3's installer)
+
+Nicola's copy of the Duetta's software (`~/Desktop/duetta` on his Mac: EzSpec's InstallShield setup, the manuals,
+the factory test report, examples) was unpacked (`unshield`) and its programs read statically (strings, imports, and
+the disassembly around the network calls). Nothing of HORIBA's is in this repository (it is public): only what was
+learned, here.
+
+- **EzSpec has its own ICL.** `EzSpec_Support\icl.exe` ("Instrument Control Server!", "Instrument Control Library",
+  built 2023-04-21, version 1.0.0.0) is a Qt 5 program that drives the Duetta's USB board (`OEMUSBDirect.dll`): the
+  "LMB" (motors, lamp, shutter, acquisition; firmware 2.78, FPGA A.015 in the factory log), the CCD spectrograph, the
+  SampleSnap accessory ("QNW": Peltier, stirrer, turret). EzSpec's GUI talks to it through `ibl.dll` (`CRClient`).
+- **The transport: TCP, text lines, port 25000** (`QTcpServer::listen(QHostAddress::Any, 25000)` in icl.exe;
+  `ibl.dll` connects to 25000). A second channel at **25001** carries binary data packets (a header, then a
+  payload: `binaryChannel`, `binMsgSender`). Not the EzSpec-SDK's WebSocket on 25010: an older, separate protocol.
+  ICL greets each client (a "hello message"), takes several clients up to a limit ("Maximum number of remote control
+  parsers has been reached!"), answers errors in words ("Error: Unknown command", "Error: Parameter count", "Error:
+  Bad Parameter value") and has a parameter interface (`get help | <param_name>`, `put <param_name> <nnn>`). Its
+  settings: `icl_settings.ini`; its log: `icl_log.txt` (in each data folder: what ICL did, step by step).
+- **It listens on every network interface** (`QHostAddress::Any`), with no sign of authentication: anyone who reaches
+  the PC's port 25000 could command the lamp, the Peltier or an acquisition. The probe reports the listen addresses
+  (`listen_addresses`). **For Nicola:** whether duettat's setup adds a Windows Firewall rule blocking 25000-25001 from
+  other computers (the facility's PC is on the network).
+- **EzSpec starts icl.exe itself** (`CRClient::startIclProcess`), and shuts down an ICL already running first.
+- **Its commands** (icl.exe's tables; `ibl.dll`'s formats in brackets, which is how EzSpec sends them):
+  - `inst_*`, the instrument as a whole: `inst_isConnected`, `inst_initialize`, `inst_uninitialize`,
+    `inst_configuration`, `inst_status`, `inst_getInstState`, `inst_getHdwInitState`, `inst_busyFlags`,
+    `inst_getErrorLog`, `inst_clrErrorLog`, `inst_clrAcqSets`, `inst_appendAcqSet` (`inst_appendAcqSet %1,%2,...`),
+    `inst_checkAcq %1`, `inst_acqReset`, `inst_acqStart`, `inst_acqStop`, `inst_acqPause`, `inst_acqContinue`,
+    `inst_acqSoftTrigger %1`, `inst_shutterSetMode 0 %1`, `inst_shutterGetMode 0`, `inst_shutterOpen %1 %2`,
+    `inst_shutterClose %1 %2`, `inst_shutterStatus %1`, `inst_lampOn`, `inst_lampOff`, `inst_lampTestPassed`,
+    `inst_tempOn %1`, `inst_tempOff`, `inst_stirrerOn %1`, `inst_stirrerOff`, `inst_dev_set %1 %2`,
+    `inst_dev_get %1`, `inst_dev_status %1`, `inst_firmwareUpdate` (never).
+  - `lmb_*`, the board: the monochromator, slits, filter wheels (`lmb_monoMoveTo`, `lmb_slitMoveTo`, `lmb_fwMoveTo`,
+    their `Status`/`Position`/`Busy`), the lamp (`lmb_lampStatus`, `lmb_lampDoorStatus`, `lmb_lampGetTotalOn`,
+    `lmb_lampGetStarts`, `lmb_lampGetMaxHours`), the lid, the acquisition sets and their data (`lmb_acqFirstData`,
+    `lmb_acqNextData`...), `lmb_instGetTemperature`, versions and serial numbers.
+  - `qnw_*`, the SampleSnap accessory: temperature (`qnw_setSetPoint`, `qnw_getCurrentTemp`, `qnw_setRamp`,
+    `qnw_tempCntrlState`, limits), stirrer, turret.
+  - `ccd_*`, `mono_*`, `scd_*`: the same families as the EzSpec-SDK's (CCD, monochromator, spectrograph).
+- **An acquisition** (the factory and example logs): `inst_acqReset`, then one `inst_appendAcqSet` per set (motor
+  positions by UID: `UID_MOTOR_MONO` the excitation wavelength in nm, `UID_MOTOR_EXC_SLIT`, `UID_MOTOR_EM_SLIT`,
+  `UID_MOTOR_EXC_FW`, `UID_MOTOR_EM_FW`, `UID_MOTOR_EXC_POL`, `UID_MOTOR_EM_POL`; `ACQ_PARAM_SCAN_COUNT`,
+  `ACQ_PARAM_WL_STEP`, `ACQ_PARAM_INTEGRATION_TIME` in µs), `inst_checkAcq`, `inst_acqStart`; ICL's state machine goes
+  Idle, Prepping, Prepped, LMB_Running, Stopped; the data come back on 25001.
+- **EzSpec's files are XML** (`.ezspec_data`, `.ezspec_method`: `FelixSessionData`, UTF-8; sessions, groups, traces),
+  readable with the standard library; `.ezspec_raw` is a binary with a version tag (`EZSPECRAWVER0008`) and an XML
+  header.
+- Also in the install: `developermode.exe`, `appOpticalTest.exe` (HORIBA's service and factory tools: never used by
+  duettat), the Apps (`appA260.exe`, ...).
+
+Not yet known (the first probe at the PC, then by hand): the line ending ICL expects (it trims what it reads, so the
+probe sends CR LF), its hello and the format of its answers, whether a second client beside EzSpec is accepted, the
+port in `icl_settings.ini` if it overrides 25000, the binary channel's packet format.
+
+### The candidates, in GUIDE.md section 3's order
+
+1. **EzSpec's ICL over TCP (an API).** The best fit: typed commands, errors in words, every state readable. Two ways:
+   (a) beside EzSpec, as a second client of the ICL EzSpec started (EzSpec stays the person's program; both send
+   commands to one instrument: duettat would hold the lock while it acts); (b) duettat starting icl.exe itself, with
+   EzSpec closed (EzSpec would shut it down on starting). Either way EzSpec's processing (dark offset, corrections
+   from `corrections.ezspec_data`, blank subtraction, inner-filter correction) is EzSpec's: duettat reports ICL's
+   signals as such, or reproduces the corrections (their file is XML), or (c) reads EzSpec's own files.
+2. **HORIBA's EzSpec-SDK** (WebSocket, 25010, licensed): not needed if 1 works; the Duetta is not on its list.
+3. **EzSpec's scripting:** none. **UI Automation of EzSpec:** the last resort, not needed.
+
+Decided 2026-12-15: the first probe asks ICL on 25000 with read-only queries only (`discovery.READ_ONLY`). The
+choice between (a), (b) and (c) after it, with Nicola.
+
+### The first probe (setup 2026.12.15.1; `discovery.py`)
+
+Until the surface is chosen, `instrument.local()` off the simulator is `Unchosen`: no study but the admin's
+`diagnostics`, and `duettat probe` reports, read only: HORIBA's folders under Program Files, ProgramData and AppData
+(their programs and settings files, `id.txt`, `icl_settings.ini` whole), HORIBA's processes with their sessions and
+listen addresses, Device Manager's HORIBA devices, and ICL on 25000: its hello and its answers to
+`inst_isConnected`, `inst_getHdwInitState`, `inst_getInstState`, `inst_status`, `inst_configuration`,
+`inst_busyFlags`, `lmb_lampStatus`. Run it twice: with EzSpec closed (ICL should not answer), then with EzSpec open
+and the Duetta initialized. Beside it: a screenshot of EzSpec's About and of its status (View > Status).
+
+## 2. The study kinds
+
+Not decided. Read-only kinds first (NEW_TRANSLATOR.md step 10). The manual's acquisitions, as candidates: an
+absorbance spectrum (start and end 250-1000 nm, increment, band pass, integration, a blank), absorbance kinetics,
+an emission spectrum (excitation 250-1000 nm, emission 250-1100 nm, band passes, integration, accumulations), an
+EEM, fixed-wavelength kinetics, a Peltier temperature. Likely go-ahead: the lamp's ignition (lamp life, lockout), a
+temperature set point, anything that moves a filter wheel or opens the shutter with a sample in place.
+
+## 3. Phases at the instrument
+
+TEMPLATE: each phase written down before it is run (GUIDE.md, section 7).

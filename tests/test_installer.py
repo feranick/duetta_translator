@@ -1,0 +1,114 @@
+"""The Windows installer's parts that run anywhere: winsetup (the checks, the Claude app's entry), the marker an update
+leaves, the guides' links, the installer's own files, and its NSIS script where makensis is installed (GitHub's
+Windows runner, a developer's computer). The setup itself is built, installed, updated and uninstalled on Windows by
+the release workflow."""
+import importlib
+import os
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from lab_translator import winsetup as W
+
+import duetta_translator
+from duetta_translator import cli, config, winsetup
+
+ROOT = Path(__file__).resolve().parents[1]
+INSTALLER = ROOT / "installer"
+
+
+def build_installer():
+    spec = importlib.util.spec_from_file_location("build_installer", INSTALLER / "build_installer.py")
+    b = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(b)
+    return b
+
+
+def test_the_installed_commands_load(capsys):
+    assert winsetup.check(W.Log())
+    assert "the MCP server loads" in capsys.readouterr().out
+
+
+def test_install_writes_the_entry_with_duettat_mcp_on_the_path(tmp_path, monkeypatch):
+    added = []
+    monkeypatch.setattr(W, "add_to_path", lambda d, machine=False, log=None: added.append((Path(d), machine)) or True)
+    log = W.Log(tmp_path / "install.log")
+    code = winsetup.install(tmp_path / "python" / "pythonw.exe", tmp_path / "bin", on_path=True, compile_=False,
+                            log=log)
+    assert code in (0, 2)                                    # 2: a warning (no Tk here)
+    assert added == [(tmp_path / "bin", True)]               # every account's PATH
+    text = (tmp_path / "connect.txt").read_text()
+    assert '"duettat-mcp"' in text and "duettat bridge start" in text
+    assert "the MCP server loads" in (tmp_path / "install.log").read_text()
+
+
+def test_without_the_path_the_entry_runs_the_module_with_the_console_python(tmp_path):
+    py = Path(r"C:\Program Files\duettat\python\pythonw.exe")
+    e = W.connect_entry("duettat", "duetta_translator", py, False, target="me@pc", shell="powershell")["mcpServers"]["duettat"]
+    assert e["command"] == "ssh" and "ServerAliveInterval=30" in e["args"] and e["args"][-2] == "me@pc"
+    assert e["args"][-1] == r'& "C:\Program Files\duettat\python\python.exe" -m duetta_translator.mcp_server'
+    assert W.connect_entry("duettat", "duetta_translator", py, True, target="me@pc")["mcpServers"]["duettat"]["args"][-1] == "duettat-mcp"
+
+
+def test_duettat_connect_prints_and_writes_the_entry(capsys):
+    assert cli.main(["connect", "--user", "me", "--host", "pc.example.org"]) == 0
+    out = capsys.readouterr().out
+    text = (config.home() / "connect.txt").read_text()
+    assert text.strip() in out and "me@pc.example.org" in text and "-m duetta_translator.cli instrument'" in text
+
+
+def test_an_update_in_progress_ends_duettat_at_once(tmp_path, monkeypatch):
+    """duettat-installing beside the Python's folder: importing the package ends the process (exit 75)."""
+    (tmp_path / "python").mkdir()
+    marker = tmp_path / "duettat-installing"
+    marker.write_text("x")
+    monkeypatch.setattr(sys, "prefix", str(tmp_path / "python"))
+    with pytest.raises(SystemExit) as e:
+        importlib.reload(duetta_translator)
+    assert e.value.code == 75
+    os.utime(marker, (0, 0))                                 # older than 15 minutes: a setup that did not finish
+    importlib.reload(duetta_translator)
+
+
+def test_the_guides_link_repository_files_at_this_tag():
+    b = build_installer()
+    html = b.doc_links_to_repo('<a href="planning.md#x">p</a> <a href="INSTALL.html">i</a>', ver="2026.01.01.1")
+    assert "/blob/2026.01.01.1/planning.md#x" in html and 'href="INSTALL.html"' in html
+
+
+def test_the_installer_s_files_are_there():
+    nsi = (INSTALLER / "duettat.nsi").read_text()
+    for f in re.findall(r'File "/oname=[^"]+" "([^"]+)"', nsi):
+        assert (INSTALLER / f).exists(), f
+    for f in ("duettat.cmd", "duettat-mcp.cmd", "duettat-shell.ps1"):
+        assert (INSTALLER / "bin" / f).exists(), f
+    b = build_installer()
+    assert b.version() == duetta_translator.__version__
+    assert all((ROOT / d).exists() for d in b.DOCS) and (ROOT / "examples").is_dir()
+    assert "8953" in nsi and "duetta_translator.winsetup install" in nsi and "duettat-installing" in nsi
+    # the session on the common desktop (every account sees it), removed by the uninstaller (labt 2026.12.15.4)
+    assert 'CreateShortcut "$DESKTOP\\duettat session.lnk"' in nsi and 'Delete "$DESKTOP\\duettat session.lnk"' in nsi
+    init = nsi[nsi.index("Function .onInit"):]
+    assert "SetShellVarContext all" in init[:init.index("FunctionEnd")]        # $DESKTOP: the common desktop
+    end = (INSTALLER / "duettat-end.ps1").read_text()
+    assert "runner.json" in end and "duettat-exit" in end           # labt's request folders: the runner's pid
+
+
+@pytest.mark.skipif(not shutil.which("makensis"), reason="NSIS not installed here")
+def test_the_nsis_script_compiles(tmp_path):
+    st = tmp_path / "stage"
+    for d in ("python", "bin", "docs", "examples"):
+        (st / d).mkdir(parents=True)
+    for f in ("python/python.exe", "python/pythonw.exe", "docs/INSTALL.html"):
+        (st / f).write_text("")
+    for f in (INSTALLER / "bin").iterdir():
+        shutil.copy2(f, st / "bin" / f.name)
+    out = tmp_path / "duettat-setup-test.exe"
+    p = subprocess.run(["makensis", "-V2", "-WX", "-DVERSION=2026.01.01.1", f"-DSTAGE={st}", f"-DOUTFILE={out}",
+                        str(INSTALLER / "duettat.nsi")], capture_output=True, text=True)
+    assert p.returncode == 0, p.stdout + p.stderr
+    assert out.stat().st_size > 50_000

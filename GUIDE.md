@@ -1,0 +1,262 @@
+# Building duettat: the guide
+
+duettat was generated from labt's translator template (labt 2026.12.15.5). It already runs, end to end, on a
+simulated instrument: the study format and its validation, a request in its own process, the instrument lock (one
+request at a time, whoever's), the go-ahead of a person before anything moves, STOP, the MCP server, the facility
+mode (policy, usage, sessions, the session window, the admin page) and its own labt-client release. What is left is
+the Duetta itself. This guide says how the three translators before it did that part, and what they learned.
+
+## 1. Who does what
+
+| Part | Where it lives | You |
+|---|---|---|
+| Facility layer: accounts, policy, usage, sessions over HTTPS, pairing, the session window, the admin page, labt-client | **labt** (pinned in `pyproject.toml`) | describe the instrument (`facility.py`); never copy labt's code |
+| Request machinery: the lock, the request folder, STOP, the heartbeat, the go-ahead, starting the runner detached | **labt** (`lock`, `requests`, `goahead`, `procs`) | call it (`runner.py`, `api.py`); never rewrite it |
+| The project's shape: CLI, MCP server, runner, tests, workflows, the client's tool list | **this template** (`copier update` brings its changes) | keep the shape; fill the `TEMPLATE:` places |
+| The instrument: how it is driven, the study kinds, their checks, the profile, the simulator | **duettat** | this guide |
+
+If something you are about to write would be the same in any translator, it belongs in labt: say so in labt's
+`planning.md` rather than writing it here (that is how labt's `lock`, `requests` and `goahead` came to exist: three
+translators had written them three times).
+
+## 2. The first hour
+
+The whole process, from an empty repository to a release, is labt's `NEW_TRANSLATOR.md` (copied into this
+repository as its first step); this is its step 4.
+
+```
+python installer/labt.py install          # the labt this project pins (labt is not on PyPI)
+pip install -e ".[mcp,test]"
+pytest -q tests                           # on the simulator: every test passes as generated
+export DUETTAT_MODE=sim
+duettat validate examples/studies.json
+duettat run examples/studies.json      # then: duettat study-status <id> --wait 20
+duettat confirm <id> yes               # the go-ahead for the `move` study, as a person at the PC
+```
+
+Then connect a chat to `duettat-mcp` with `DUETTAT_MODE=sim` and ask it to run the examples: the instructions,
+the go-ahead and STOP work as they will on the instrument. `duettat session` opens the session window on the
+simulator: the bridge, the request, Yes / No and STOP.
+
+Next, before any work on the instrument: the infrastructure (`NEW_TRANSLATOR.md` steps 6 and 7): the installer
+built by the release workflow and installed at the PC, the session window with its bridge, the chat's entry over SSH
+(`duettat connect`). Every test after that runs from a chat or over Remote Desktop, and each version reaches the PC
+as one setup.
+
+Every place that is the instrument's is marked `TEMPLATE:` (`grep -rn TEMPLATE: .`):
+`instrument.py` (the verbs, `connect()`), `studies.py` (the kinds, their checks and estimates, the go-ahead's
+question), `profile.py` (the instrument's limits), `facility.py` (the `Limit`s an admin may lower, `_reach`),
+`runner.py` (`KIND_RUNNERS`), `mcp_server.py` (`INSTRUCTIONS`), `bridge.py` (the verbs in the desktop session),
+`session.py` (`Panel.rows`: the instrument in the session window), `winsetup.py` (the imports and checks at install),
+`installer/` (the instrument's own steps),
+`.github/workflows/release.yml` (the client's title and keywords), `pyproject.toml` (the instrument's libraries).
+
+## 3. Finding the control surface
+
+Look in this order, and probe before you build (a script that reads one value and sets one value, kept in `tools/`):
+
+1. **A vendor SDK or API.** phnt drives the Phenom XL through PyPhenom: typed calls, errors that say what went wrong,
+   and values read back from the instrument itself. The best case; ask the vendor whether one exists, even unadvertised.
+2. **The instrument software's own scripting.** ls6t drives the XploRA Plus through LabSpec's scripting: the software
+   stays in charge of the hardware, and its scripts can do what a person can. Check what it can read back, not only
+   what it can set.
+3. **The software's user interface, automated.** dsxt drives DSX-BSW through Windows UI Automation, from a bridge in
+   the desktop session where DSX-BSW runs. It works, but it costs most: a discovery of every control (dsxt's
+   `instrument discover`), a profile of the controls per software version, reads that are slow and incomplete when the
+   window is minimized or busy, and a bridge process the MCP server talks to. Use it only when nothing above exists.
+
+Whichever it is, keep it behind `instrument.Instrument`: a few verbs, used by the runner and the session window and by
+nothing else. The simulator implements the same verbs, so everything above them is tested without the instrument.
+
+**When the software can be reached only from its own desktop session**: UI Automation (dsxt), DDE (ftirt, OMNIC),
+an API that attaches to the running program (instront, Bluehill). A command from SSH, or a service in session 0, cannot
+reach it. Then the verbs run in labt's desktop-session bridge (`lab_translator.bridge`), which the project already has
+(`duetta_translator/bridge.py`, with `ping` and `status`), and which the rest of duettat (CLI, MCP server, runner, over
+SSH too) calls through files: `bridge.Link().call(verb, args)`. Add the instrument's verbs to `bridge.verbs()`
+(`Verb(fn, allowance_s, tier)`) and how the instrument is to `bridge.info()` (for the heartbeat); `Instrument`'s
+methods then call the bridge. dsxt's bridge is the one it was taken from; ftirt's and instront's use it.
+The bridge's verbs reach the software through `instrument.local()`, never `connect()` (in a bridge translator that is
+the bridge itself: instront's `status` verb called itself). What a person watches (the software's state, live
+values with their units) is read by labt's watcher, `bridge.watch()`, every few seconds while the bridge is idle and
+never on the heartbeat's thread; a verb that reads them anyway publishes them (`ctx.publish`). The software's open
+modal dialogs (`Instrument.dialogs()`) make the bridge refuse every verb that changes anything, naming the dialog.
+
+**A vendor .NET API** (instront's Bluehill): a small C# helper compiled at the PC, at install time, with .NET
+Framework's `csc.exe` against the vendor's installed DLL (nothing of the vendor's is shipped:
+`winsetup.instrument_checks`), which the bridge starts and talks to. In CI it compiles with mono against a stub of the
+API's signatures, so a signature mismatch shows before the PC. Its errors: the vendor's own text (a WCF
+`FaultException`'s is in `.Detail`).
+
+**The bridge runs in the session window, not beside it** (`duetta_translator/session.py`; labt's `bridge.Host` and
+`sessionui`; dsxt's and ftirt's sessions, Nicola 2026-12-11). A person at the PC sees in one window the bridge, the
+instrument (`Panel.rows`), the request with its go-ahead question (Yes / No) and STOP, and the last steps; End session
+ends the bridge after a running request has put the set-up back; one window at a time; `duettat bridge start` over SSH
+opens it, minimized, in the account's desktop. On a facility PC the window is labt's, with pairing, hosting the same
+bridge and showing the same `Panel`. **The panel never waits**: its `view()` runs on the window's thread every
+second, in the process that serves the bridge, so it reads files only (the bridge's heartbeat, whose `instrument` is
+what `bridge.info()` found; the request's folder), never the instrument: ftirt 2026.12.11.48 asked OMNIC from there
+and slowed the whole desktop. A windowless bridge (ftirt's first, at log-in) hides what runs and leaves nothing
+at the PC to stop it. When the probes work over SSH too, remove `bridge.py` (it says what goes with it); the session
+window stays.
+
+The instrument's own files and logs are a second source: they record what was really done (dsxt reads each `.dsx`
+file's recorded conditions). They can also be wrong; see the pitfalls.
+
+**Probes are a command of the tool** (`duettat probe`: everything `Instrument.snapshot()` reads, as JSON), shipped
+with the setup: at the PC, "run it, paste the output", never a pip install or scripts copied over. Rebuild `Simulated`
+from the first probe's output (the same names, units and error shapes), and take screenshots of the software's own
+screens beside each: they settle what a log cannot.
+
+## 4. Read back, never assume
+
+Every setting is read back after it is set, and a study's result reports what was read, not what was asked. A study
+whose read-back differs is marked unreliable with the reason in words (dsxt: `reliable` and `unreliable_because`,
+checks per study, each a pass, a fail or a warning). A warning is for what may be fine (a move a person made by hand);
+a failure for what makes the result wrong. Keep the checks in their own module with a test each.
+
+## 5. Safety
+
+- **Limits** live in the profile (`profile.py`), set by a person who knows the instrument (`reviewed: true`; the runner
+  refuses an unreviewed profile on the instrument). Each limit an admin may lower per account is a `Limit` in
+  `facility.py`; validation must check every one of them (dsxt once had two limits nothing checked: a policy cap on
+  them did nothing). A test per `Limit`: a study over it is refused.
+- **The go-ahead.** Anything that moves, opens, exposes or heats (a stage, Z, the laser, the beam, a door) waits for a
+  person: `GO_AHEAD_KINDS` and `studies.question_text`, asked once per request by the runner through labt's `goahead`.
+  The question names what will move and how far. The chat may answer only when the profile allows it
+  (`operator.chat_answers`, off by default), and only the person's own answer (the MCP instructions say so); on a
+  facility PC only for its own account's request (labt's `chat_refusal`). Where the operator works in the
+  instrument's own software, the question can be asked there instead (ls6t asks it inside LabSpec, through its
+  bridge, and keeps its own protocol): then keep the same rules yourself, the answer naming the question still
+  waiting, the chat only when allowed, a facility user's chat only for its own account's request
+  (`goahead.chat_refusal` is a plain function for that).
+- **STOP** works at once, from anywhere: the chat (`cancel`), the command line, the session window. The runner looks
+  for it between studies and the instrument's verbs look for it while they wait (`stopped()`); `Instrument.stop_now`
+  stops what the hardware is doing where it can. Never ask "are you sure" before a STOP (ls6t's confirmation delayed
+  two STOPs by 15-25 s).
+- **However a request ends, the set-up is put back** (`Instrument.restore`), the lock released, the end written.
+
+## 6. The study format
+
+A request is `{name: study}`; each study has a `kind`. Design the kinds around what a person asks for ("an image at
+this spot", "a spectrum here", "focus"), not around the instrument's controls. For each kind: its keys with units,
+an example, a check that names the fix in every error ("to_mm 99 is beyond 5 mm (the profile's move_max_mm)"), and a
+time estimate (labt's session checks a request fits the session; the chat tells the person how long). `study_format`
+returns all of it, with this account's limits: the chat reads it first. Replace the placeholder kinds `wait` and
+`move` with the Duetta's own; keep their pattern (one function per kind in `runner.KIND_RUNNERS`). **Read-only kinds
+first**: the first version a person uses only reads, so the installer, the session window, the facility and the chat
+are tried on the instrument with nothing able to move (instront). Keep `diagnostics`, the admin's: everything
+`snapshot()` reads and the software's open dialogs, never a facility user's. Every number checked finite (`_num`: a
+chat's JSON can carry NaN). Studies run in `order` (run_studies' list): a chat's names can arrive sorted (ftirt).
+
+**The template's tests take your kinds from `tests/this_instrument.py`**, which is yours: `copier update` never
+overwrites it, so `test_guards.py`, `test_requests.py`, `test_session.py`, `test_facility.py` and `test_bridge.py`
+stay labt's and update with no conflict (instront rewrote `test_guards.py` for its kinds, and it conflicted at every
+update). When the kinds change, change it: a quick study, one that lasts (STOP ends it), one that needs the go-ahead
+and what it sets, refusals, the numbers a chat can send, a limit, a value the simulator reports, what its STOP leaves
+changed, the modules `duettat-mcp` must start without. A name set to None skips the tests that need it, naming it.
+Your own kinds' tests go in files of your own.
+
+**What a chat gets whole.** Lists over 30 items reach the chat cut to 30 evenly spaced ones (labt's `compact`). A
+table is not a series: name its key in `studies.WHOLE_IN_CHAT` (`("table",)`, or a dotted path
+`("results.*.peaks",)`), or set `CUT_IN_CHAT = "series"` to cut only lists of numbers, of rows of numbers or of
+records of numbers (instront took its tables out before compacting and put them back).
+
+**The reporting rules** in `mcp_server.INSTRUCTIONS` (instront, from what chats did at the PC): values in the unit the
+software shows, a conversion only beside it; an error in the software's own words, its cause said to be unknown;
+how to operate the software only from duettat's answers, anything else marked as the chat's suggestion. Keep them,
+in EzSpec's own terms.
+
+Write the simulator early and keep it honest: the same verbs, plausible values, the instrument's slowness where it
+matters (a move that takes time can be stopped), and its failures (dsxt's simulator can be told to fail an autofocus;
+the template's can be told what the software's own stop leaves changed: `sim_stop_leaves`). Rebuild it from the first
+probe's output, and make every finding at the instrument simulator behaviour with a test that fails without its fix.
+The tests, the release's checks and a new chat's first tries all run on it.
+
+## 7. At the instrument, in phases
+
+Follow dsxt's `TESTING.md`: each phase written down before it is run, with what to look at and what counts as passed,
+and a "remote?" column (whether it needs a person at the instrument; the rest run over Remote Desktop, in batches).
+Run them through the infrastructure (section 2): each version installed with its setup, the requests from a chat,
+the go-ahead and STOP in the session window at the PC, a screenshot of the software's screen beside each answer.
+
+1. **Discovery and reading only**: every value the instrument shows, read and compared with its own screen (the
+   admin's `diagnostics` from the chat, beside a screenshot).
+2. **The chat on reading**, single mode then a facility session, right after: what the chat says is where the
+   problems no unit test finds are (instront: a unit converted, a cause guessed, steps in the software invented).
+3. **Settings without motion**: set, read back, put back.
+4. **The first motion, with a person at the instrument**: the go-ahead, STOP during the move, the set-up put back, and
+   `left_changed` empty (what the software's own stop may have changed besides).
+5. **The facility** (`duettat admin init`, a user's session paired from another computer, the policy's caps, two
+   accounts: the facility tests L1-L8 as dsxt ran them).
+
+Record what you find in `planning.md` and the fix in `CHANGELOG.md`, with the date and the request id: those ids are
+how the next person finds what happened.
+
+## 8. The installer of the instrument PC
+
+The project has it from the start (`installer/`, the `installer` job of `.github/workflows/release.yml`; from
+instront's, itself from dsxt's): `build_installer.py` stages python.org's embeddable Python with every package
+(Windows wheels: nothing is compiled at the PC) and Tk, labt built from its tag (`installer/labt.py wheel`), the
+launchers, the guides (`README.md`, `INSTALL.md`, as HTML too) and the examples, then NSIS makes
+`duettat-setup-<version>.exe`. The setup installs per machine (`C:\Program Files\duettat`), puts `duettat` and
+`duettat-mcp` on the machine's PATH (SSH logins see them), makes the Start menu (duettat session,
+PowerShell, the guides; the admin page and Uninstall for administrators), opens the session's port (8953),
+optionally opens the session window at every log-in (off by default) and runs `duettat admin init`, and runs `python -m duetta_translator.winsetup install`: the checks ("the MCP
+server loads"), precompiling, PATH, `connect.txt` (the Claude app's entry on another computer).
+
+An update first ends duettat's processes (`installer/duettat-end.ps1`): a running request gets STOP and up to 60 s
+to put the set-up back (its runner's pid is in the request folder's `runner.json`), the processes started before it
+end by themselves (`python\duettat-exit`, labt's lifecycle), and a duettat started meanwhile ends at once
+(`duettat-installing`, read in `duetta_translator/__init__.py`).
+
+What is the instrument's (`TEMPLATE:` marks each): its checks at install time (`winsetup.instrument_checks`: its
+software where duettat expects it; a helper built against the vendor's installed API, as instront's); a vendor Python
+library tied to one Python version (`DEFAULT_PYTHON` in `build_installer.py`); helper programs the end script must
+end (`$HELPERS`); whether the session window opens at log-in by default;
+`TESTING.md` among the guides once it exists; the release job's request on the simulator, with the instrument's kinds.
+
+## 9. Pitfalls already met
+
+labt's white paper (`docs/archive/ADOPTING_LABT.md`, section 7) lists each with its fix. The ones that recur in a new translator:
+
+| Pitfall | Do |
+|---|---|
+| an account recorded with `getpass.getuser()` while labt compares `current_user()` (`PC\name`) | `lab_translator.facility.current_user()` everywhere |
+| a process judged alive by its pid alone (Windows reuses pids after a log-off) | `procs.record_alive` with the start time; labt's lock and heartbeat do it |
+| tests that touch a real facility folder on a developer's PC | `DUETTAT_FACILITY` to a temporary path (`tests/conftest.py` does) |
+| importing `facility` imports the MCP SDK | the lazy tools (`facility._LazyTools`) |
+| a tool in a facility session waiting longer than labt-client (70 s) | `mcp_server.wait_cap` |
+| the instrument's own file holding a field twice, the first stale (dsxt: the objective, the digital zoom) | read the last record; prefer what the software shows live |
+| a check that takes the instrument's own earlier move for a person's (dsxt 2026.12.10.6: Z after an autofocus study) | track where duettat's own moves leave the instrument for the later studies' checks |
+| windows of the translator's own beside the session window (two STOPs; the wrong one pressed) | while a session window is open, the request and its go-ahead show there only |
+| `.github/workflows` files written by a chat | a person copies them in before the commit; the labt pin is not in them (`client.yml@client-v1` builds the one `pyproject.toml` pins) |
+| one bad item sinking a whole read (instront: an unreachable video extensometer failed every channel) | per-item errors: read the rest, each failure in its own item |
+| a .NET API's error text hidden (instront: WCF's `FaultException` says only "See the Detail property") | the vendor's own words from `.Detail`, word for word |
+| an API that takes one client at a time (instront: Bluehill's; a probe beside the bridge timed out) | `duettat probe` goes through the bridge, `--direct` refuses beside it; the bridge releases the connection when it stops (`instrument.close`, labt's `Host(on_end=)`) |
+| an API that attaches to the running program, per desktop session (instront: Bluehill in session 5 not reachable from session 3) | say which session in the error; the bridge runs in the software's own session |
+| a number from a chat that is NaN or Infinity (every comparison with NaN is false) | `math.isfinite` in each check (`studies._num`) |
+| durations timed on the wall clock (Windows' time sync moves it: a wait cut short or stretched) | `time.monotonic()` for durations and deadlines; `time.time()` only for timestamps |
+| a failed study leaving no result, nor for the ones after it | every study gets one: its error, or "not started: <why>" (the runner does it) |
+| a check of a refusal that passes when the check itself crashes (both exit 1: ftirt, three releases) | look for the refusal's text, or give it its own exit code; `Start-Process` does not quote a `-c` with spaces: run a script file |
+| a file shared through `live\` read half-written by another process | labt's `store.write_json`, `write_text`, `write_bytes` (a temporary file, then `os.replace`) |
+| the software's own stop changing more than the translator set (ftirt: OMNIC's Collect window left open; the range left at 5500) | the runner compares `snapshot()` before and after and reports `left_changed`; put back what can be set |
+| a modal dialog of the software taking the next command (ftirt: "Smart Accessory Change", Experiment Setup) | `Instrument.dialogs()`: the runner and the bridge refuse to change anything while one is open |
+| the session window's values frozen during a request, looking live (instront C3) | labt's watcher reads while idle; a verb publishes what it read (`ctx.publish`); otherwise the window says "as of" |
+| `duettat-mcp` slow to start over SSH (each time the Claude app starts it), even timing out: numpy or an SDK imported at the top of `api.py` (ftirt .7, instront) | import `instrument` and its libraries only inside the functions that use them; `tests/test_guards.py` checks the MCP server, API, session window and facility start without them |
+| a spectrum, a curve or a list of images filling the chat's context | `mcp_server._compacted` (labt's `compact`): at most 30 evenly spaced items per list, said in `compacted`, the full data in the request's results; the CLI answers whole |
+| `bridge start` over SSH fails with 0x8007010B, "The directory name is invalid" (instront, a new account) | labt's `winsetup` makes the task's working folder first (2026.12.14.1) |
+| the instrument's own warnings (a prompt on screen) only under `instrument` in `instrument status`, unseen (instront) | `api.instrument()` lists them at the top, then the dialogs' (2026.12.14.1) |
+| a results table cut to 30 rows in the chat (instront) | `studies.WHOLE_IN_CHAT` names it (or `CUT_IN_CHAT = "series"`): section 6 |
+| the template's tests rewritten for the instrument's kinds, conflicting at every `copier update` (instront) | the kinds in `tests/this_instrument.py` (yours: never overwritten); the template's tests unchanged: section 6 |
+
+## 10. Keeping up
+
+- **labt**: move the pin in `pyproject.toml` (the release's client job, `client.yml@client-v1`, builds that one);
+  read labt's `CHANGELOG.md` for what changed.
+- **The template**: `copier update` (in this folder, committed first) brings the template's later changes, with your
+  answers kept (`.copier-answers.yml`); resolve the conflicts where you changed the same lines. Keep labt's tests as
+  they come (your kinds are in `tests/this_instrument.py`, which an update never touches).
+- **The client's tool list**: when a tool's name, description or arguments change,
+  `python -m lab_translator.build_client tools --instrument duetta_translator.facility:INSTRUMENT --out client_tools/duettat.json`
+  (`tests/test_facility.py` fails until you do).
+- **Versions**: `YYYY.MM.DD.N` in `duetta_translator/__init__.py`, the tag the same.

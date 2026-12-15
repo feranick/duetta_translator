@@ -1,0 +1,105 @@
+"""The session window (session.py, on labt's sessionui and bridge.Host): the bridge hosted in its process, one at a
+time, what both windows show of duettat (Panel: the instrument, the request, the go-ahead, STOP), and ending while a
+request runs. The Tk windows themselves are labt's, tested there."""
+import time
+
+from lab_translator import sessionui
+from lab_translator.bridge import Client
+
+import this_instrument as I
+from duetta_translator import api, bridge, config, facility_session, session
+from conftest import needs, until
+
+STUDIES = {"settle": I.lasting(1), "shift": I.GO_AHEAD}
+
+
+def test_the_session_hosts_the_bridge_one_at_a_time():
+    h = bridge.host()
+    assert h.start(poll=0.02)
+    c = Client("duettat", config.bridge_dir())
+    until(lambda: c.alive()[0])
+    assert c.heartbeat()["kind"] == "session" and bridge.Link().call("ping", timeout_s=5)["mode"] == "sim"
+    second = bridge.host()
+    assert not second.start() and "a session" in second.error
+    assert h.end_when_free() and not h.serving()
+
+
+def test_the_panel_shows_the_request_its_question_and_answers_it():
+    needs("GO_AHEAD")
+    p = session.Panel()
+    v = p.view()
+    assert v["rows"] and v["request"] == {}                  # the rows are the translator's: only there
+    r = api.run_studies(STUDIES, wait_s=0, by="test", order=["settle", "shift"])
+    q = until(lambda: p.view()["request"].get("question"))
+    v = p.view()["request"]
+    assert v["request"] == r["request"] and v["can_answer"] and v["can_stop"] and q
+    t = sessionui.single_texts("duettat", "the Duetta", "1", {"state": "idle"}, p.view(), [], asked_at=time.time() - 5)
+    assert t["yes"] and t["stop"] and t["request_line"].startswith(r["request"])
+    p.answer(r["request"], True)
+    until(lambda: api.study_status(r["request"])["state"] == "finished", timeout=30)
+    assert p.view()["request"] == {}
+
+
+def test_stop_from_the_panel():
+    p = session.Panel()
+    r = api.run_studies({"long": I.lasting(60)}, wait_s=0, by="test")
+    until(lambda: p.view()["request"].get("can_stop"))
+    p.stop(r["request"])
+    st = until(lambda: (lambda s: s if s["state"] == "stopped" else None)(api.study_status(r["request"])), timeout=10)
+    assert st["stopped_from"] == session.WHERE
+
+
+def test_ending_the_session_waits_for_a_running_request():
+    h = bridge.host()
+    assert h.start(poll=0.02)
+    r = api.run_studies({"long": I.lasting(2)}, wait_s=0, by="test")
+    until(lambda: session.holder())
+    t0 = time.time()
+    assert h.end_when_free(timeout=20)                     # the request finished first, then the bridge stopped
+    assert time.time() - t0 >= 0.5 and not session.holder()
+    assert api.study_status(r["request"])["state"] == "finished"
+
+
+def test_the_facility_panel_says_where_the_bridge_runs():
+    rows = dict(facility_session.Panel().rows())
+    assert rows["the bridge"] == "not running"
+    h = facility_session.host_bridge()
+    try:
+        assert dict(facility_session.Panel().rows())["the bridge"] == "in this window"
+    finally:
+        facility_session.end_hosted()
+    assert not h.serving()
+
+
+def test_the_panel_never_calls_the_instrument(monkeypatch):
+    """view() runs on the window's thread every second, with the bridge in the same process: files only (labt's
+    sessionui; ftirt 2026.12.11.48 slowed the whole desktop by asking its software from here). Only that is checked,
+    not what the rows say: they are the translator's (instront 2026-12-12: the template's own text here failed it)."""
+    import threading
+
+    from duetta_translator import instrument
+
+    def no(*a, **k):
+        raise AssertionError("the session window called the instrument")
+    real_local = instrument.local
+
+    def local_off_the_window():                     # the bridge's own thread may; this one (the window's) never
+        if threading.current_thread() is threading.main_thread():
+            no()
+        return real_local()
+    monkeypatch.setattr(instrument, "connect", no)
+    monkeypatch.setattr(instrument, "local", local_off_the_window)
+
+    def rows_of(view_rows):
+        assert view_rows and all(len(r) == 2 for r in view_rows), view_rows
+        return view_rows
+    p = session.Panel()
+    before = rows_of(p.view()["rows"])
+    h = bridge.host()
+    assert h.start(poll=0.02)
+    try:
+        until(lambda: bridge.Link().heartbeat()["alive"])
+        until(lambda: rows_of(p.view()["rows"]) != before)          # the heartbeat reached the window
+        rows_of(facility_session.Panel().rows())
+    finally:
+        h.end_when_free()

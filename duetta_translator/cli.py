@@ -1,0 +1,243 @@
+"""cli.py: the duettat command (JSON out, for people and scripts).
+
+  duettat status | settings                  duettat's version, settings, profile, facility mode
+  duettat format                             the study format and this account's limits
+  duettat instrument                         the instrument now (read only)
+  duettat validate FILE                      check a request ({name: study} in a JSON file)
+  duettat run FILE [--wait S]                start it; duettat study-status ID [--wait S] follows it
+  duettat confirm ID yes|no [--question Q]   the go-ahead, answered at the PC
+  duettat cancel ID                          STOP
+  duettat jobs                               recent requests, who holds the instrument
+  duettat profile show | set KEY VALUE       the machine profile (a person's: limits, the go-ahead)
+  duettat session [--minimized]              the session window: the bridge, the request, the go-ahead, STOP (on a
+                                           facility PC labt's, with pairing)
+  duettat bridge start | at-logon | stop     the session window opened in this account's desktop from anywhere (SSH
+                                           too) | at each of its log-ins | the task removed ("duettat session")
+  duettat bridge status | ping               the bridge's heartbeat | one round trip through it
+  duettat bridge [--sim]                     the bridge alone, in this console (tests, diagnosis)
+  duettat connect [--user U] [--host H]      the Claude app's entry for another computer (duettat-mcp over SSH)
+  duettat probe [--direct]                   everything readable, as JSON, to paste (through the bridge when one
+                                           runs; --direct: from this process, refused while a bridge holds it)
+  duettat admin [--ssh USER@PC]              the facility's admin page (labt), in this computer's browser
+  duettat admin init [--from DIR]            make the facility folder (an Administrator, once)
+  duettat admin-feed                         (internal) what `duettat admin --ssh` reads over SSH
+  duettat run-request FOLDER                 (internal) one request's runner
+
+DUETTAT_MODE=sim: the simulated instrument (any computer).
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+from . import __version__
+
+
+def _out(obj, ok: bool | None = None) -> int:
+    print(json.dumps(obj, indent=2, default=str))
+    ok = obj.get("ok", True) if ok is None and isinstance(obj, dict) else ok
+    return 0 if ok in (None, True) else 1
+
+
+def _read(path) -> dict:
+    return json.loads(Path(path).read_text(encoding="utf-8"))
+
+
+def _value(v: str):
+    try:
+        return json.loads(v)
+    except ValueError:
+        return v
+
+
+def cmd_admin(a):
+    from lab_translator import adminpanel, tls
+    from .facility import FAC
+    if a.action == "init":
+        try:
+            return _out({"ok": True, **FAC.init(Path(a.copy_from) if a.copy_from else None,
+                                                make_cert=lambda d: tls.ensure_cert(d, "duettat"))})
+        except (PermissionError, RuntimeError) as ex:
+            return _out({"ok": False, "errors": [str(ex)]})
+    return adminpanel.main(FAC, ssh=a.ssh, port=a.port, open_browser=not a.no_browser)
+
+
+def cmd_admin_feed(a):
+    from lab_translator import adminpanel
+    from .facility import FAC
+    return adminpanel.feed(adminpanel.Local(FAC))
+
+
+def cmd_session(a):
+    from . import session
+    return session.main(minimized=a.minimized, close_after=a.close_after)
+
+
+def cmd_profile(a):
+    from . import profile
+    if a.action == "set":
+        if not (a.key and a.value is not None):
+            return _out({"ok": False, "errors": ["duettat profile set KEY VALUE"]})
+        return _out(profile.set_value(a.key, _value(a.value)))
+    return _out(profile.load())
+
+
+def cmd_bridge(a):
+    from . import bridge
+    if a.action == "serve":
+        return bridge.serve(sim=True if a.sim else None)
+    if a.action == "status":
+        from . import config
+        hb = bridge.Link().heartbeat()
+        return _out({"ok": hb["alive"], "folder": str(config.bridge_dir()), **hb})
+    if a.action == "ping":
+        from lab_translator.bridge import BridgeError
+        t = __import__("time").time()
+        try:
+            r = bridge.Link().call("ping", timeout_s=15)
+        except BridgeError as ex:
+            return _out({"ok": False, "errors": [str(ex)]})
+        return _out({"ok": True, "round_trip_s": round(__import__("time").time() - t, 3), "bridge": r})
+    from lab_translator import winsetup as W
+    from . import config
+    log = W.Log()
+    cmd, args = bridge.command()
+    if a.action == "start":
+        ok = W.start_in_desktop(bridge.TASK, cmd, args, log=log, workdir=str(config.home()))
+    elif a.action == "at-logon":
+        ok = W.register_at_logon(bridge.TASK, cmd, args, log=log, workdir=str(config.home()), start=True)
+    else:
+        ok = W.remove_task(bridge.TASK, log=log)
+    return 0 if ok else 1
+
+
+def cmd_probe(a):
+    """A probe at the PC: run it, paste the output (instront: TESTING.md says what to compare). TEMPLATE: what else
+    a probe should read lives in Instrument.snapshot(), so diagnostics and the runner's comparison read it too."""
+    from . import bridge, instrument
+    link = bridge.Link()
+    hb = link.heartbeat()
+    try:
+        if hb["alive"] and not a.direct:
+            return _out({"ok": True, "through": f"the bridge (pid {hb.get('pid')})",
+                         **link.call("snapshot", timeout_s=60)})
+        if hb["alive"]:
+            return _out({"ok": False, "errors": [
+                f"a bridge runs (pid {hb.get('pid')}, {hb.get('kind')}): it holds EzSpec's connection, which "
+                "some APIs give one client at a time (instront: Bluehill's); end the session first, or probe "
+                "without --direct (through the bridge)"]})
+        inst = instrument.local()
+        return _out({"ok": True, "through": "this process", "snapshot": inst.snapshot(), "dialogs": inst.dialogs()})
+    except Exception as ex:  # noqa: BLE001  (the software's own words: the probe's point)
+        return _out({"ok": False, "errors": [f"{type(ex).__name__}: {ex}"]})
+
+
+def cmd_connect(a):
+    from . import winsetup
+    print(winsetup.connect(a.user, a.host, a.on_path), flush=True)
+    return 0
+
+
+def cmd_run_request(a):
+    from . import runner
+    st = runner.run(Path(a.folder))
+    return 0 if st.get("state") == "finished" else 1
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(prog="duettat", description="the Duetta through duettat")
+    ap.add_argument("--version", action="version", version=f"duettat {__version__}")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("status")
+    sub.add_parser("settings")
+    sub.add_parser("format")
+    sub.add_parser("instrument")
+    sub.add_parser("jobs")
+    p = sub.add_parser("validate")
+    p.add_argument("file")
+    p = sub.add_parser("run")
+    p.add_argument("file")
+    p.add_argument("--wait", type=float, default=5)
+    p = sub.add_parser("study-status")
+    p.add_argument("request")
+    p.add_argument("--wait", type=float, default=0)
+    p = sub.add_parser("confirm")
+    p.add_argument("request")
+    p.add_argument("answer", choices=["yes", "no"])
+    p.add_argument("--question", help="the question's id (study-status shows it)")
+    p = sub.add_parser("cancel")
+    p.add_argument("request")
+    p = sub.add_parser("profile")
+    p.add_argument("action", nargs="?", default="show", choices=["show", "set"])
+    p.add_argument("key", nargs="?")
+    p.add_argument("value", nargs="?")
+    p = sub.add_parser("session")
+    p.add_argument("--minimized", action="store_true", help="open the window minimized (at log-in, from SSH)")
+    p.add_argument("--close-after", type=float, help=argparse.SUPPRESS)          # tests: end the session after S s
+    p = sub.add_parser("bridge")
+    p.add_argument("action", nargs="?", default="serve", choices=["serve", "start", "at-logon", "stop", "status", "ping"])
+    p.add_argument("--sim", action="store_true", help="serve the simulated instrument")
+    p = sub.add_parser("probe", help="everything readable about the instrument, as JSON (to paste)")
+    p.add_argument("--direct", action="store_true", help="from this process, not through a running bridge")
+    p = sub.add_parser("connect", help="the Claude app's entry for another computer: duettat-mcp over SSH")
+    p.add_argument("--user", help="the account to log in as (default this one)")
+    p.add_argument("--host", help="this PC's name as the other computer reaches it (default its full name)")
+    p.add_argument("--on-path", action="store_true", help="duettat-mcp is on the machine's PATH (the installer's)")
+    p = sub.add_parser("admin")
+    p.add_argument("action", nargs="?", default="page", choices=["page", "init"])
+    p.add_argument("--ssh", help="USER@PC: the instrument PC's page from this computer, over SSH")
+    p.add_argument("--port", type=int, default=0)
+    p.add_argument("--no-browser", action="store_true")
+    p.add_argument("--from", dest="copy_from", help="init: the folder to copy (default this account's DUETTAT_HOME)")
+    sub.add_parser("admin-feed")
+    p = sub.add_parser("run-request")
+    p.add_argument("folder")
+    a = ap.parse_args(argv)
+    try:
+        if a.cmd == "settings":
+            from . import config
+            return _out(config.settings())
+        if a.cmd == "profile":
+            return cmd_profile(a)
+        if a.cmd == "session":
+            return cmd_session(a)
+        if a.cmd == "bridge":
+            return cmd_bridge(a)
+        if a.cmd == "connect":
+            return cmd_connect(a)
+        if a.cmd == "probe":
+            return cmd_probe(a)
+        if a.cmd == "admin":
+            return cmd_admin(a)
+        if a.cmd == "admin-feed":
+            return cmd_admin_feed(a)
+        if a.cmd == "run-request":
+            return cmd_run_request(a)
+        from . import api
+        if a.cmd == "status":
+            return _out(api.status())
+        if a.cmd == "format":
+            return _out(api.study_format())
+        if a.cmd == "instrument":
+            return _out(api.instrument())
+        if a.cmd == "jobs":
+            return _out(api.jobs())
+        if a.cmd == "validate":
+            return _out(api.validate_request(_read(a.file)))
+        if a.cmd == "run":
+            return _out(api.run_studies(_read(a.file), wait_s=a.wait, by="the command line"))
+        if a.cmd == "study-status":
+            return _out(api.study_status(a.request, wait_s=a.wait))
+        if a.cmd == "confirm":
+            return _out(api.confirm(a.request, a.answer, a.question, by="cli"))
+        if a.cmd == "cancel":
+            return _out(api.cancel(a.request, by="the command line"))
+    except (OSError, ValueError) as ex:
+        return _out({"ok": False, "errors": [f"{type(ex).__name__}: {ex}"]})
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

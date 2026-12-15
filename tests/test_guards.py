@@ -1,0 +1,278 @@
+"""The guards every translator gets (labt 2026.12.12.4, from ftirt's and instront's notes): the studies' order, the
+admin's read-only diagnostics, the software's dialogs, what a request left changed (a STOP's side effects), the
+probe, and the bridge's verbs reading the instrument directly.
+
+The studies and the simulator's settings are the project's, in tests/this_instrument.py (labt 2026.12.12.6): this file
+is labt's, and comes through each `copier update` with no conflict."""
+import json
+
+import this_instrument as I
+from duetta_translator import api, bridge, cli, config, instrument, session
+from duetta_translator.facility import FAC
+from conftest import needs, until
+
+QUICK_KIND = I.QUICK["kind"]
+READ_KEY, READ_VALUE = I.READING
+
+
+def ended(req):
+    return lambda: (lambda s: s if s["state"] in ("finished", "stopped", "failed", "refused") else None)(
+        api.study_status(req))
+
+
+def test_order_runs_the_names_as_given_not_as_they_arrive():
+    """ftirt 2026-12-11: {F2_diag_at_gain2, F2_gain1, F2_diag_after} reached it sorted, and ran so."""
+    studies = {"a_last": I.QUICK, "b_first": I.QUICK}
+    v = api.validate_request(studies, order=["b_first", "a_last"])
+    assert v["ok"] and v["order"] == ["b_first", "a_last"]
+    bad = api.validate_request(studies, order=["b_first", "b_first", "z"])
+    assert not bad["ok"] and {"order: each name once", "order: missing a_last", "order: no study named z"} <= set(
+        bad["errors"])
+    r = api.run_studies(studies, order=["b_first", "a_last"], wait_s=0, inline=True)
+    until(ended(r["request"]))
+    assert api.jobs()["requests"][0]["studies"] == ["b_first", "a_last"]
+
+
+def test_diagnostics_is_the_admin_s_and_reads_everything():
+    I.sim(**{READ_KEY: READ_VALUE})
+    I.dialogs("Experiment Setup")
+    r = api.run_studies({"d": {"kind": "diagnostics"}}, wait_s=0, inline=True)
+    st = until(ended(r["request"]))                     # read only: it runs while a dialog is open
+    assert st["state"] == "finished"
+    res = st["results"]["d"]
+    assert res["snapshot"][READ_KEY] == READ_VALUE and res["dialogs"] == ["Experiment Setup"]
+    assert "diagnostics" in api.study_format()["format"]["kinds"]          # single mode: the person is the admin
+    assert not api.validate_request({"d": {"kind": "diagnostics", "x": 1}})["ok"]
+
+
+def test_a_facility_user_never_gets_diagnostics(env, monkeypatch):
+    from lab_translator.facility import current_user
+    FAC.init()
+    FAC.clear_cache()
+    pol, _ = FAC.load_policy()
+    pol["users"][current_user()] = {"allowed": True, "kinds": [QUICK_KIND, "diagnostics"]}
+    FAC.save_policy(pol, "test: diagnostics listed for a user")
+    monkeypatch.setenv("DUETTAT_ACCESS", "user")
+    FAC.clear_cache()
+    assert "diagnostics" not in api.study_format()["format"]["kinds"]
+    r = api.validate_request({"d": {"kind": "diagnostics"}})
+    assert not r["ok"] and "the instrument admin's only" in " ".join(r["errors"])
+
+
+def test_a_dialog_of_the_software_refuses_a_request_and_shows():
+    """ftirt: "Smart Accessory Change" at every OMNIC start; a command sent then could go into it."""
+    I.dialogs("Smart Accessory Change")
+    assert any("'Smart Accessory Change'" in w for w in api.instrument()["warnings"])
+    r = api.run_studies({"w": I.QUICK}, wait_s=0, inline=True)
+    st = until(ended(r["request"]))
+    assert st["state"] == "refused" and "'Smart Accessory Change'" in st["error"] and "close it" in st["error"]
+    h = bridge.host()
+    assert h.start(poll=0.02)
+    try:
+        shown = lambda: [r for r in session.Panel().rows() if "'Smart Accessory Change'" in " ".join(map(str, r))]
+        assert until(shown)                         # the window says so, in a row of its own choosing
+    finally:
+        h.end_when_free()
+    I.dialogs()
+    r = api.run_studies({"w": I.QUICK}, wait_s=0, inline=True)
+    assert until(ended(r["request"]))["state"] == "finished"
+
+
+
+
+def test_the_instrument_s_own_warnings_reach_the_top(monkeypatch):
+    """instront 2026.12.14.1: status()'s warnings stayed under `instrument` (a Bluehill prompt open on screen) and the
+    operator, reading the top level, saw none. Now the top level lists them first, then the dialogs'."""
+    from duetta_translator import instrument
+
+    class Stub:
+        def status(self):
+            return {"reachable": True, "warnings": ["a prompt is open on screen"]}
+
+        def dialogs(self):
+            return ["Experiment Setup"]
+    monkeypatch.setattr(instrument, "connect", lambda: Stub())
+    out = api.instrument()
+    assert out["warnings"][0] == "a prompt is open on screen" and "'Experiment Setup'" in out["warnings"][1]
+    assert out["instrument"]["warnings"] == ["a prompt is open on screen"]          # still there too
+
+def test_what_a_stop_left_changed_is_reported():
+    """ftirt C6: OMNIC's own stop left its Collect window open (the next spectrum went into it); the runner put back
+    what it set and never looked further. Now the whole state is read again and compared with before."""
+    needs("STOP_LEAVES")
+    settings, left = I.STOP_LEAVES
+    I.sim(**settings)
+    r = api.run_studies({"long": I.lasting(30)}, wait_s=0, inline=True)
+    until(lambda: api.study_status(r["request"]).get("study") == "long")      # under way: its STOP is the software's
+    api.cancel(r["request"])
+    st = until(ended(r["request"]))
+    assert st["state"] == "stopped" and st.get("left_changed") == left, st                # what the software's stop did
+    key, (was, now) = next(iter(left.items()))
+    assert f"{key} {was!r} -> {now!r}" in st["warning"]
+    r = api.run_studies({"w": I.QUICK}, wait_s=0, inline=True)
+    assert "left_changed" not in until(ended(r["request"]))                       # nothing changed: nothing said
+
+
+def test_the_probe_goes_through_the_bridge_and_refuses_beside_it(capsys):
+    """instront: Bluehill's API takes one client at a time; a probe started beside the bridge timed out."""
+    I.sim(**{READ_KEY: READ_VALUE})
+    assert cli.main(["probe"]) == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out["through"] == "this process" and out["snapshot"][READ_KEY] == READ_VALUE
+    h = bridge.host()
+    assert h.start(poll=0.02)
+    try:
+        until(lambda: bridge.Link().heartbeat()["alive"])
+        assert cli.main(["probe"]) == 0
+        out = json.loads(capsys.readouterr().out)
+        assert out["through"].startswith("the bridge") and out["snapshot"][READ_KEY] == READ_VALUE
+        assert cli.main(["probe", "--direct"]) == 1
+        assert "one client at a time" in json.loads(capsys.readouterr().out)["errors"][0]
+    finally:
+        h.end_when_free()
+
+
+def test_the_bridge_s_verbs_never_call_the_bridge(monkeypatch):
+    """instront: the status verb called instrument.connect(), which in a bridge translator is the bridge itself."""
+    def no():
+        raise AssertionError("a bridge verb called connect()")
+    monkeypatch.setattr(instrument, "connect", no)
+    h = bridge.host()
+    assert h.start(poll=0.02)
+    try:
+        until(lambda: bridge.Link().heartbeat()["alive"])
+        assert bridge.Link().call("status", timeout_s=5)["reachable"]
+        assert "snapshot" in bridge.Link().call("snapshot", timeout_s=5)
+    finally:
+        h.end_when_free()
+
+
+def test_the_request_line_says_running_once():
+    p = session.Panel()
+    r = api.run_studies({"long": I.lasting(30)}, wait_s=0, inline=True)
+    line = until(lambda: (lambda v: v.get("line") if v.get("can_stop") and "running" in (v.get("line") or "")
+                          else None)(p.view()["request"]))
+    assert "running, running" not in line
+    api.cancel(r["request"])
+    until(ended(r["request"]))
+
+
+def test_the_window_shows_live_values_and_says_when_they_are_old():
+    """instront C3: the window's values stayed frozen during a request and looked live. labt's watcher reads them
+    while the bridge is idle; a verb publishes what it read; otherwise the row says how old they are."""
+    h = bridge.host()
+    assert h.start(poll=0.02)
+    try:
+        hb = until(lambda: (lambda b: b if (b.get("instrument") or {}).get("as_of_how") == "watched" else None)(
+            bridge.Link().client.heartbeat()))
+        assert hb["instrument"]["reachable"] and session.as_of_note(hb) == ""
+        bridge.Link().call("status", timeout_s=5)
+        assert bridge.Link().client.heartbeat()["instrument"]["as_of_how"] in ("published", "watched")
+    finally:
+        h.end_when_free()
+    busy = {"state": "busy", "verb": "read", "since": 1000.0, "instrument": {"reachable": True, "as_of": 990.0}}
+    assert session.as_of_note(busy).startswith("as of ") and "while the bridge answers read" in session.as_of_note(busy)
+    assert session.as_of_note({**busy, "instrument": {"as_of": 1001.0}}) == ""          # published during the verb
+
+
+def test_nan_and_infinity_are_refused():
+    """instront 2026.12.12.6, ftirt 2026.12.12.4: JSON from a chat can carry NaN, and every comparison with it is
+    false, so `seconds < 0.1` and `> max` both let it through."""
+    assert I.NUMBERS, "this_instrument.NUMBERS: every number a chat can send"
+    for study, field in I.NUMBERS:
+        assert api.validate_request({"s": study})["ok"], study
+        for bad in (float("nan"), float("inf"), float("-inf")):
+            assert not api.validate_request({"s": {**study, field: bad}})["ok"], (field, bad)
+
+
+def test_a_failed_study_says_why_and_the_rest_say_not_started(monkeypatch, chat_answers):
+    """ftirt 2026.12.12.4: an exception wrote no result for its study nor for the ones after it."""
+    from duetta_translator import runner
+
+    def broken(inst, study, stopped):
+        raise RuntimeError("the software said no")
+    needs("GO_AHEAD")
+    monkeypatch.setitem(runner.KIND_RUNNERS, I.GO_AHEAD["kind"], broken)
+    r = api.run_studies({"a": I.QUICK, "b": I.GO_AHEAD, "c": I.QUICK}, wait_s=0, inline=True, order=["a", "b", "c"])
+    q = until(lambda: api.study_status(r["request"]).get("awaiting_confirmation"))
+    api.confirm(r["request"], "yes", q["question_id"])
+    st = until(ended(r["request"]))
+    assert st["state"] == "failed" and set(st["results"]) == {"a", "b", "c"}
+    assert st["results"]["a"]["complete"] and st["results"]["b"]["error"] == "RuntimeError: the software said no"
+    assert st["results"]["c"] == {"complete": False, "skipped": "not started: RuntimeError: the software said no"}
+
+
+def test_a_refused_request_says_so_for_every_study():
+    I.dialogs("Experiment Setup")
+    r = api.run_studies({"a": I.QUICK, "b": I.QUICK}, wait_s=0, inline=True)
+    st = until(ended(r["request"]))
+    assert st["state"] == "refused" and all(v["skipped"].startswith("not started: ") for v in st["results"].values())
+
+
+def test_the_bridge_releases_what_local_held_when_it_stops(monkeypatch):
+    """instront 2026.12.12.6: Bluehill's API takes one client at a time; the bridge kept it after it stopped."""
+    closed = []
+    monkeypatch.setattr(instrument, "close", lambda: closed.append(1))
+    h = bridge.host()
+    assert h.start(poll=0.02)
+    h.end_when_free()
+    h.stop()
+    assert closed == [1]
+
+
+def test_close_after_reaches_the_facility_window(monkeypatch):
+    """instront 2026-12-12: on a facility PC a test session (--close-after) never ended."""
+    from lab_translator import sessionui
+    from duetta_translator import facility_session
+    got = {}
+    monkeypatch.setattr(config, "facility_active", lambda: True)
+    monkeypatch.setattr(facility_session, "main", lambda minimized=False, close_after=None: got.update(
+        minimized=minimized, close_after=close_after) or 0)
+    assert session.main(minimized=True, close_after=3) == 0 and got == {"minimized": True, "close_after": 3}
+    assert "close_after" in __import__("inspect").signature(sessionui.main).parameters
+
+
+def test_the_mcp_server_starts_without_the_instrument_s_libraries():
+    """ftirt .7, instront: duettat-mcp starts over SSH each time the Claude app does; every heavy import (numpy, an
+    SDK) delays the tools and can time out. The MCP server, the API, the session window and the facility load no
+    instrument module."""
+    import subprocess
+    import sys
+    heavy = ("duetta_translator.instrument",) + tuple(I.HEAVY or ())
+    code = ("import sys; import duetta_translator.mcp_server, duetta_translator.api, duetta_translator.session, "
+            "duetta_translator.facility, duetta_translator.runner, duetta_translator.cli; "
+            f"print(sorted(m for m in {heavy!r} if m in sys.modules))")
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60)
+    assert out.returncode == 0, out.stderr
+    assert out.stdout.strip() == "[]", out.stdout
+
+
+def test_long_lists_reach_the_chat_compacted(monkeypatch):
+    """instront: at most 30 readings in an answer; the full data in the request's results."""
+    from duetta_translator import mcp_server, runner
+
+    def series(inst, study, stopped):
+        return {"readings": [float(i) for i in range(500)], "unit": "mm"}
+    monkeypatch.setitem(runner.KIND_RUNNERS, QUICK_KIND, series)
+    r = api.run_studies({"w": I.QUICK}, wait_s=0, inline=True)
+    until(ended(r["request"]))
+    out = mcp_server._compacted(api.study_status(r["request"]))
+    assert len(out["results"]["w"]["readings"]) == 30 and out["results"]["w"]["readings"][-1] == 499.0
+    assert out["compacted"] == {"results.w.readings": {"shown": 30, "of": 500}}
+    assert "result.json" in out["compacted_note"]
+    assert len(api.study_status(r["request"])["results"]["w"]["readings"]) == 500       # the CLI's: whole
+
+
+def test_tables_reach_the_chat_whole(monkeypatch):
+    """instront 2026.12.12: its results table was cut to 30 rows; it took its tables out before compact and back."""
+    from duetta_translator import mcp_server, runner, studies
+
+    def table(inst, study, stopped):
+        return {"table": [{"name": f"r{i}", "value": i} for i in range(40)], "readings": list(range(90))}
+    monkeypatch.setitem(runner.KIND_RUNNERS, QUICK_KIND, table)
+    monkeypatch.setattr(studies, "WHOLE_IN_CHAT", ("table",))
+    r = api.run_studies({"w": I.QUICK}, wait_s=0, inline=True)
+    until(ended(r["request"]))
+    out = mcp_server._compacted(api.study_status(r["request"]))
+    assert len(out["results"]["w"]["table"]) == 40
+    assert out["compacted"] == {"results.w.readings": {"shown": 30, "of": 90}}

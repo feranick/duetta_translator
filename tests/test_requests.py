@@ -1,0 +1,114 @@
+"""A request from start to end on the simulator: validation, the runner, the go-ahead, STOP, one at a time."""
+import json
+from pathlib import Path
+
+from lab_translator.lock import InstrumentLock
+
+import this_instrument as I
+from duetta_translator import api, cli, config
+from conftest import needs, until
+
+EXAMPLES = Path(__file__).resolve().parents[1] / "examples" / "studies.json"
+
+
+def ended(req):
+    return lambda: (lambda s: s if s["state"] in ("finished", "stopped", "failed", "refused") else None)(
+        api.study_status(req))
+
+
+def asked(req):
+    return lambda: api.study_status(req).get("awaiting_confirmation")
+
+
+def test_validation_says_the_fix():
+    assert api.validate_request(json.loads(EXAMPLES.read_text()))["ok"]
+    bad = {f"s{i}": study for i, (study, _) in enumerate(I.INVALID)}
+    v = api.validate_request(bad)
+    assert not v["ok"]
+    text = " ".join(v["errors"])
+    for i, (_, part) in enumerate(I.INVALID):
+        assert f"s{i}: {part}" in text, (part, text)
+    assert "kind 'no_such_kind'" in " ".join(api.validate_request({"x": {"kind": "no_such_kind"}})["errors"])
+    assert not api.validate_request({})["ok"]
+
+
+def test_a_request_runs_and_lets_go():
+    r = api.run_studies({"w": I.lasting(0.2)}, wait_s=0, inline=True)
+    assert r["ok"] and r["started"]
+    st = until(ended(r["request"]))
+    assert st["state"] == "finished" and st["results"]["w"]["complete"]
+    assert InstrumentLock(config.lock_path()).holder() is None
+    assert api.jobs()["requests"][0]["request"] == r["request"]
+
+
+def _go_ahead_yes(r):
+    q = until(asked(r["request"]))
+    assert I.GO_AHEAD_ASKS in q["question"] and any("chat" in w for w in q["answer_in"])
+    assert not api.confirm(r["request"], "yes", "nope")["ok"]                 # another question's answer: refused
+    assert api.confirm(r["request"], "yes", q["question_id"])["ok"]
+    return until(ended(r["request"]))
+
+
+def test_the_go_ahead_yes_runs_the_study(chat_answers):
+    needs("GO_AHEAD")
+    st = _go_ahead_yes(api.run_studies({"m": I.GO_AHEAD}, wait_s=0, inline=True))
+    assert st["state"] == "finished" and st["go_ahead"]["answer"] == "yes" and "m" in st["results"]
+
+
+def test_what_a_go_ahead_study_set_is_put_back(chat_answers):
+    """Only where the go-ahead kind sets something the runner puts back (this_instrument.SETS); instront's set what is
+    meant to stay (SETS = None: skipped, labt 2026.12.15.5)."""
+    needs("GO_AHEAD", "SETS")
+    key, set_to, put_back = I.SETS
+    st = _go_ahead_yes(api.run_studies({"m": I.GO_AHEAD}, wait_s=0, inline=True))
+    assert st["state"] == "finished" and st["results"]["m"][key] == set_to
+    assert st["restored"][key] == put_back
+
+
+def test_the_go_ahead_no_skips_and_the_chat_answers_only_if_allowed():
+    needs("GO_AHEAD")
+    r = api.run_studies({"w": I.QUICK, "m": I.GO_AHEAD}, wait_s=0, inline=True, order=["w", "m"])
+    q = until(asked(r["request"]))
+    refused = api.confirm(r["request"], "yes", q["question_id"])               # chat answers are off by default
+    assert not refused["ok"] and "off on this instrument" in refused["errors"][0]
+    assert cli.main(["confirm", r["request"], "no"]) == 0                      # the person, at the PC
+    st = until(ended(r["request"]))
+    assert st["state"] == "finished" and st["results"]["w"]["complete"]
+    assert st["results"]["m"]["skipped"] == "the person said no"
+
+
+def test_stop_ends_it_at_once():
+    r = api.run_studies({"long": I.lasting(60)}, wait_s=0, inline=True)
+    until(lambda: api.study_status(r["request"])["state"] == "running")
+    assert api.cancel(r["request"], by="test")["ok"]
+    st = until(ended(r["request"]), timeout=5)
+    assert st["state"] == "stopped" and st["stopped_from"] == "test" and not st["results"]["long"]["complete"]
+
+
+def test_one_request_at_a_time():
+    lk = InstrumentLock(config.lock_path())
+    assert lk.take("someone_else") is None
+    try:
+        r = api.run_studies({"w": I.QUICK}, wait_s=0, inline=True)
+        assert not r["ok"] and "busy with request someone_else" in r["errors"][0]
+    finally:
+        lk.release("someone_else")
+
+
+def test_the_runner_in_its_own_process():
+    r = api.run_studies({"w": I.lasting(0.2)}, wait_s=0)
+    assert r["ok"] and "detached" in r["runner"]
+    st = until(ended(r["request"]), timeout=60)
+    assert st["state"] == "finished", st
+
+
+def test_the_command_line(capsys, tmp_path):
+    assert cli.main(["validate", str(EXAMPLES)]) == 0
+    if I.LIMIT:
+        beyond = tmp_path / "beyond.json"
+        beyond.write_text(json.dumps({"b": I.LIMIT["beyond"]}))
+        assert cli.main(["validate", str(beyond)]) == 0
+        assert cli.main(["profile", "set", f"limits.{I.LIMIT['name']}", str(I.LIMIT["value"])]) == 0
+        assert cli.main(["validate", str(beyond)]) == 1                        # now beyond the profile's limit
+    capsys.readouterr()
+    assert cli.main(["status"]) == 0 and '"duettat"' in capsys.readouterr().out

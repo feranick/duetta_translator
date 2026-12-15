@@ -1,0 +1,165 @@
+"""runner.py: one request, in its own process (`duettat run-request <folder>`), started detached by api.run_studies.
+
+In order: take the instrument (labt's lock: one request at a time, whoever's), read it as it is (refused while the
+software shows a dialog: a command could go into it), ask the go-ahead once for every study that needs it (a person
+allows it, or those studies are skipped), run the studies with STOP looked for between and inside them, and, however
+it ended, put the set-up back, read everything again and report what still differs from before (`left_changed`:
+the software's own stop may change more than duettat set: ftirt's open Collect window, its range left at 5500), let
+go of the instrument and write the end (state.json, the usage line). The heartbeat (runner.json) says it is alive.
+
+TEMPLATE: the studies' own work is `KIND_RUNNERS`; keep a study's result to what was read back from the instrument.
+"""
+from __future__ import annotations
+
+import sys
+import threading
+import time
+import traceback
+from pathlib import Path
+
+from lab_translator import goahead, procs, statecompare
+from lab_translator import requests as R
+from lab_translator.lifecycle import Lifecycle
+from lab_translator.lock import InstrumentLock
+
+from . import config, profile, studies as S       # instrument: imported in run() (the MCP server and the session
+#                                                  import this module for LIFE: they must start without it)
+
+LIFE = Lifecycle("duettat")
+HEARTBEAT_S = 5.0
+
+
+class Refused(Exception):
+    """The request cannot start (nothing was done)."""
+
+
+def _wait(inst, study, stopped) -> dict:
+    return inst.wait(study["seconds"], stopped)
+
+
+def _move(inst, study, stopped) -> dict:
+    return inst.move(study["to_mm"], stopped)
+
+
+def _diagnostics(inst, study, stopped) -> dict:
+    """The admin's, read only: everything the software shows, and its open dialogs."""
+    return {"snapshot": inst.snapshot(), "dialogs": inst.dialogs()}
+
+
+KIND_RUNNERS = {"wait": _wait, "move": _move, "diagnostics": _diagnostics}       # TEMPLATE: one function per kind
+
+
+def _heartbeat(f: Path, done: threading.Event) -> None:
+    while not done.is_set():
+        R.heartbeat(f)
+        done.wait(HEARTBEAT_S)
+
+
+def run(folder) -> dict:
+    """Runs the request in `folder` to its end; returns its final state."""
+    from . import instrument
+    f = Path(folder)
+    req, studies = R.request(f), R.studies(f)
+    order = req.get("order") or list(studies)
+    prof = profile.load()
+    stopped = lambda: R.cancelled(f) is not None or LIFE.exit_requested()      # noqa: E731
+    done = threading.Event()
+    threading.Thread(target=_heartbeat, args=(f, done), daemon=True).start()
+    lock = InstrumentLock(config.lock_path())
+    t0, acquisition, state, error, before, inst, go = time.monotonic(), 0.0, "failed", None, {}, None, None
+    try:
+        R.set_state(f, state="running", stage="taking the instrument", studies=len(order))
+        busy = lock.take(req["id"], {"tool": "duettat"})
+        if busy:
+            raise Refused(f"the Duetta is busy with request {busy.get('request')} ({busy.get('user')}, since "
+                          f"{busy.get('since')}): wait, or cancel it")
+        if not config.simulated() and not prof.get("reviewed"):
+            raise Refused("the profile was not reviewed by a person: `duettat profile show`, then "
+                          "`duettat profile set reviewed true`")
+        inst = instrument.connect()
+        now = inst.status()
+        if not now.get("reachable"):
+            raise Refused(f"the Duetta cannot be reached: {now.get('why')}")
+        dialogs = [] if all(studies[n].get("kind") in S.ADMIN_KINDS for n in order) else inst.dialogs()
+        if dialogs:
+            raise Refused(f"EzSpec shows {', '.join(repr(d) for d in dialogs)}: close "
+                          f"{'it' if len(dialogs) == 1 else 'them'} at the PC first (a command could go into it)")
+        before = inst.snapshot()
+        moving = [n for n in order if studies[n].get("kind") in S.GO_AHEAD_KINDS]
+        if moving:
+            R.set_state(f, stage="waiting for the go-ahead")
+            go = goahead.ask(f, S.question_text(moving, studies), wait_s=prof["operator"]["answer_wait_min"] * 60,
+                             stopped=lambda _f: LIFE.exit_requested())
+            R.set_state(f, go_ahead={k: go.get(k) for k in ("answer", "answered_in", "waited_s")})
+        state = "finished"
+        for i, name in enumerate(order):
+            if stopped():
+                state = "stopped"
+                for rest in order[i:]:              # every study has a result: these were never started
+                    R.write_result(f, rest, {"complete": False, "skipped": "STOP before it started"})
+                break
+            s = studies[name]
+            if name in moving and (go or {}).get("answer") != "yes":
+                why = {"no": "the person said no", "none": "no answer in time",
+                       "stopped": "STOP while waiting"}.get((go or {}).get("answer"), "no go-ahead")
+                R.write_result(f, name, {"complete": False, "skipped": why})
+                if (go or {}).get("answer") == "stopped":
+                    state = "stopped"
+                    break
+                continue
+            R.set_state(f, stage="running", study=name, study_index=i + 1)
+            t = time.monotonic()
+            try:
+                res = KIND_RUNNERS[s["kind"]](inst, s, stopped)
+                R.write_result(f, name, {"complete": True, "seconds": round(time.monotonic() - t, 2), **res})
+            except instrument.Stopped as ex:
+                R.write_result(f, name, {"complete": False, "stopped": str(ex),
+                                         "seconds": round(time.monotonic() - t, 2)})
+                state = "stopped"
+                break
+            except Exception as ex:                 # this study's error in its own result; the request ends
+                R.write_result(f, name, {"complete": False, "error": f"{type(ex).__name__}: {ex}"[:1000],
+                                         "seconds": round(time.monotonic() - t, 2)})
+                raise
+            finally:
+                acquisition += time.monotonic() - t
+    except Refused as ex:
+        state, error = "refused", str(ex)
+    except Exception as ex:  # noqa: BLE001 - the request ends; the set-up is still put back
+        state, error = "failed", f"{type(ex).__name__}: {ex}"
+        traceback.print_exc()
+    finally:
+        restored, left = None, {}
+        if inst is not None and before:
+            try:
+                restored = inst.restore(before)
+            except Exception as ex:  # noqa: BLE001
+                restored = {"error": f"{type(ex).__name__}: {ex}"}
+            try:                                    # what still differs, whoever changed it
+                left = statecompare.changes(before, inst.snapshot(), ignore=inst.VOLATILE)
+            except Exception as ex:  # noqa: BLE001
+                left = {"(could not read it again)": [None, f"{type(ex).__name__}: {ex}"[:200]]}
+        lock.release(req["id"])
+        why = {"refused": error, "failed": error, "stopped": "STOP"}.get(state) or state
+        for n in order:                             # every study has a result: a chat tells "never started" from
+            if not R.result(f, n):                  # "lost" (ftirt 2026.12.12.4)
+                R.write_result(f, n, {"complete": False, "skipped": f"not started: {why}"})
+        stop = R.cancelled(f)
+        R.set_state(f, state=state, stage=None, error=error, restored=restored,
+                    stopped_from=(stop or {}).get("by"), seconds=round(time.monotonic() - t0, 1),
+                    **({"left_changed": left, "left_changed_said": "still different on the Duetta from before the "
+                        "request: " + statecompare.said(left)} if left else {}))
+        done.set()
+        try:
+            from .facility import FAC
+            FAC.record_usage(FAC.request_usage(f, {**req, "studies": studies}, state, acquisition_s=acquisition))
+        except Exception:  # noqa: BLE001 - usage never fails a request
+            pass
+    return R.state(f)
+
+
+def spawn(f) -> str:
+    """The runner in its own process, detached: it outlives the MCP call (and the SSH session) that started it."""
+    pkg_parent = Path(__file__).resolve().parents[1]
+    return procs.spawn_detached([sys.executable, "-m", "duetta_translator.cli", "run-request", str(f)], f,
+                                pythonpath=pkg_parent)

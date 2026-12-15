@@ -1,0 +1,77 @@
+"""facility_session.py: `duettat session` on a facility PC: labt's session window with duettat's part.
+
+labt's window shows whose session it is, the line to pair a chat (with its QR code), End session, and duettat's part
+through session.Panel: the Duetta now, the bridge, the request with its go-ahead question (Yes / No) and STOP.
+
+The window also hosts the bridge when none serves its folder (ftirt's, from dsxt's): a user who starts a session at the
+PC has the bridge in their own desktop, where their EzSpec runs. It stops with the session (End session, the
+window closed, the setup's request to end), after a running request has put the set-up back (labt's end_when_free).
+
+The panel's view() runs on the window's thread every second, with the bridge in this process: it reads files only
+(the bridge's heartbeat, the request's folder), never the instrument (labt.sessionui; ftirt 2026.12.11.48).
+"""
+from __future__ import annotations
+
+from . import config, session
+from .facility import FAC, with_instructions
+
+HOSTED: dict = {}               # the bridge this window hosts, if it hosts one
+
+
+def host_bridge():
+    """Serve the bridge in this process when no other serves its folder; returns its Host (None: another serves)."""
+    from . import bridge
+    h = bridge.host()
+    if not h.start():
+        return None
+    HOSTED["host"] = h
+    return h
+
+
+def end_hosted() -> None:
+    """Stop the hosted bridge, once a request holding the instrument has finished (or after labt's wait)."""
+    h = HOSTED.pop("host", None)
+    if h is not None:
+        h.end_when_free()
+
+
+class Panel(session.Panel):
+    """session.Panel, with where the bridge runs."""
+
+    def rows(self) -> list:
+        rows = super().rows()
+        if HOSTED.get("host"):
+            rows.append(["the bridge", "in this window"])
+        else:
+            from lab_translator import bridge as B
+            c = B.Client("duettat", config.bridge_dir())
+            hb = c.heartbeat()
+            alive = c.alive(hb)[0]                  # labt's one rule (busy within its allowance counts)
+            rows.append(["the bridge", f"another (pid {hb.get('pid')}, {hb.get('kind')})" if alive else "not running"])
+        return rows
+
+
+def make_session(serve: bool = True):
+    """The session, then the bridge in this window. Refused (not allowed, another account's session): no bridge
+    started. The session's first reach check runs before the bridge serves: checked again at once (instront
+    2026-12-12: "cannot be reached ... the bridge has never run" stayed in red), and labt checks again while it fails."""
+    from lab_translator import sessions
+    s = sessions.Session(FAC, serve=serve)
+    if host_bridge():
+        s.recheck_reach()
+    return s
+
+
+def main(minimized: bool = False, close_after: float | None = None) -> int:
+    from lab_translator import sessionui
+    from .runner import LIFE
+    if not FAC.active():
+        print("duettat session is for a facility PC: duettat admin init first (an Administrator, once)")
+        return 1
+    LIFE.watch_exit(on_exit=end_hosted)
+    with_instructions()
+    try:
+        return sessionui.main(make_session, Panel(), close_extra=end_hosted, minimized=minimized,
+                              close_after=close_after)
+    finally:
+        end_hosted()

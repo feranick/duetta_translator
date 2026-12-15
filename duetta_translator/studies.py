@@ -1,0 +1,145 @@
+"""studies.py: the study format: what a chat may ask, how it is checked, how long it takes.
+
+A request is {name: study}; each study has a `kind`. TEMPLATE: the two kinds here are placeholders that show the
+machinery: `wait` (something that takes a while; STOP ends it), and `move` (something a person must allow first:
+the go-ahead). Replace them with the Duetta's own kinds (GUIDE.md, "The study format"); keep every error saying the
+fix. Make the first real kinds ones that only read: then the installer, the session window, the facility and the chat
+are tried on the real instrument with nothing able to move (instront, 2026-12-11); motion comes after the chat tests.
+
+`diagnostics` stays: the admin's, read only (every value the software shows: Instrument.snapshot(), and its open
+dialogs), never a facility user's (facility.py) nor in a user's study_format. Phase 1 ("every value compared with the
+screen") then runs from the chat, with a screenshot of the software beside it (ftirt found every bench item so).
+"""
+from __future__ import annotations
+
+import math
+import re
+
+ADMIN_KINDS = ("diagnostics",)              # the instrument admin's only (read only): never a facility user's
+KINDS = ("wait", "move") + ADMIN_KINDS
+DEFAULT_KINDS = ("wait",)                   # what a facility user may run until an admin allows more
+GO_AHEAD_KINDS = ("move",)                  # a person allows these first, at the PC (or in the chat if allowed)
+# What a chat gets of the results (labt's compact): lists over 30 items cut to 30 evenly spaced ones, unless named here
+# (tables: every row counts), by key ("table") or dotted path ("results.*.peaks"); CUT_IN_CHAT "series" cuts only
+# lists of numbers, of rows of numbers or of records of numbers, whatever their names (instront 2026.12.12).
+WHOLE_IN_CHAT: tuple = ()
+CUT_IN_CHAT = "all"
+
+FORMAT = {
+    "kinds": {
+        "wait": {"seconds": "how long (0.1 to the profile's study_minutes_max)", "example": {"kind": "wait",
+                                                                                           "seconds": 2}},
+        "move": {"to_mm": "where to (|to_mm| <= the profile's move_max_mm); a person allows it first (the go-ahead)",
+                 "example": {"kind": "move", "to_mm": 1.5}},
+        "diagnostics": {"what": "the admin's only, read only: every value EzSpec shows, and its open dialogs",
+                        "example": {"kind": "diagnostics"}},
+    },
+    "conventions": ("A request is {name: study}; studies run in `order` (run_studies' list of the names), else in "
+                    "the order the names arrive, which on the way from a chat may be sorted alphabetically (ftirt, "
+                    "2026-12-11): give order whenever it matters. Units: s, mm."),
+}
+
+
+def _num(v) -> bool:
+    """A real, finite number: not a bool, not NaN or Infinity (JSON from a chat can carry them, and every comparison
+    with NaN is false, so `s < 0.1` and `s > max` both let it through: instront, ftirt, 2026-12-12)."""
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+
+
+def describe(kind: str | None = None, allowed_kinds=None) -> dict:
+    """FORMAT filtered by facility policy (`allowed_kinds`) and optional `kind` (single or comma-separated)."""
+    all_kinds = FORMAT["kinds"]
+    avail = [k for k in all_kinds if allowed_kinds is None or k in allowed_kinds]
+    extra: dict = {}
+    if kind:
+        req = [x.strip() for x in re.split(r"[,\s]+", str(kind)) if x.strip()]
+        picked = [k for k in req if k in avail]
+        unknown = [k for k in req if k not in avail]
+        kinds_out = {k: all_kinds[k] for k in picked}
+        extra["all_kinds"] = avail
+        if unknown:
+            extra["unknown_kinds"] = unknown
+    else:
+        kinds_out = {k: all_kinds[k] for k in avail}
+    return {"kinds": kinds_out, **extra, "conventions": FORMAT["conventions"]}
+
+
+def estimate_s(study: dict) -> float:
+    k = study.get("kind")
+    if k == "wait":
+        return float(study.get("seconds") or 0)
+    if k == "move":
+        return 2.0
+    if k == "diagnostics":
+        return 1.0
+    return 0.0
+
+
+def check(name: str, study, prof: dict) -> list[str]:
+    """Every error in one study, each saying the fix."""
+    if not isinstance(study, dict):
+        return [f"{name}: a study is an object with a kind ({', '.join(KINDS)})"]
+    k = study.get("kind")
+    if k not in KINDS:
+        return [f"{name}: kind {k!r} is not one of {', '.join(KINDS)}"]
+    lim = prof["limits"]
+    errors = []
+    if k == "wait":
+        s = study.get("seconds")
+        if not _num(s) or s < 0.1:
+            errors.append(f"{name}: seconds: a finite number, at least 0.1")
+        elif s > lim["study_minutes_max"] * 60:
+            errors.append(f"{name}: seconds {s:g} is over the longest study ({lim['study_minutes_max']:g} min): "
+                          "split it")
+    if k == "move":
+        to = study.get("to_mm")
+        if not _num(to):
+            errors.append(f"{name}: to_mm: a finite number (mm)")
+        elif abs(to) > lim["move_max_mm"]:
+            errors.append(f"{name}: to_mm {to:g} is beyond {lim['move_max_mm']:g} mm (the profile's move_max_mm)")
+    keys = {"wait": {"kind", "seconds"}, "move": {"kind", "to_mm"}, "diagnostics": {"kind"}}[k]
+    extra = set(study) - keys
+    if extra:
+        errors.append(f"{name}: unknown keys {', '.join(sorted(extra))} (study_format lists each kind's)")
+    return errors
+
+
+def order_errors(studies: dict, order) -> list:
+    """`order`, when given: every study's name once, nothing else (ftirt 2026.12.11.49)."""
+    if order is None or order == []:
+        return []
+    if not isinstance(order, list) or not all(isinstance(n, str) for n in order):
+        return ["order: a list of the studies' names"]
+    errs = []
+    if len(set(order)) != len(order):
+        errs.append("order: each name once")
+    missing, extra = [n for n in studies if n not in order], [n for n in order if n not in studies]
+    if missing:
+        errs.append(f"order: missing {', '.join(missing)}")
+    if extra:
+        errs.append(f"order: no study named {', '.join(extra)}")
+    return errs
+
+
+def validate(studies, prof: dict, order=None) -> dict:
+    """{ok, studies: {name: {ok, kind, errors, estimate_s}}, order, minutes, errors}. order: the names in the order
+    they run (a chat's {name: study} may reach duettat with its names sorted); else the order they came in."""
+    if not isinstance(studies, dict) or not studies:
+        return {"ok": False, "studies": {}, "order": [], "minutes": 0, "errors": ["studies: {name: study}, at least one"]}
+    oerr = order_errors(studies, order)
+    out, total = {}, 0.0
+    for name, s in studies.items():
+        errs = check(name, s, prof)
+        est = estimate_s(s) if isinstance(s, dict) else 0
+        total += est
+        out[name] = {"ok": not errs, "kind": s.get("kind") if isinstance(s, dict) else None, "errors": errs,
+                     "estimate_s": round(est, 1)}
+    return {"ok": all(r["ok"] for r in out.values()) and not oerr, "studies": out,
+            "order": list(order) if order and not oerr else list(studies),
+            "minutes": round(total / 60.0, 2), "errors": oerr}
+
+
+def question_text(names: list[str], studies: dict) -> str:
+    """The go-ahead's question: what will move or open, and how far. TEMPLATE: the Duetta's own words."""
+    where = ", ".join(f"{n} to {studies[n].get('to_mm')} mm" for n in names)
+    return (f"duettat will move the Duetta ({where}). Is the way clear, and may it move? Answer yes or no.")
