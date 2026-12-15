@@ -9,36 +9,11 @@ from duetta_translator import discovery, instrument
 
 @pytest.fixture
 def fake_icl():
-    """A stand-in for EzSpec's icl.exe: a TCP server that greets, then answers each line it reads. It records what it
-    was sent, so the tests can check the probe sends nothing but ICL's read-only queries."""
-    srv = socket.socket()
-    srv.bind(("127.0.0.1", 0))
-    srv.listen()
-    seen = []
-
-    def serve():
-        while True:
-            try:
-                c, _ = srv.accept()
-            except OSError:
-                return
-            with c:
-                c.sendall(b"Instrument Control Server! 1.0.0.0\r\n")
-                buf = b""
-                while True:
-                    b = c.recv(4096)
-                    if not b:
-                        break
-                    buf += b
-                    while b"\n" in buf:
-                        line, buf = buf.split(b"\n", 1)
-                        cmd = line.strip().decode()
-                        seen.append(cmd)
-                        c.sendall(f"{cmd}: ok\r\n".encode())
-
-    threading.Thread(target=serve, daemon=True).start()
-    yield srv.getsockname()[1], seen
-    srv.close()
+    """EzSpec's icl.exe as it answered at the PC (tests/fake_icl.py)."""
+    from fake_icl import FakeIcl
+    f = FakeIcl()
+    yield f.port, f.seen
+    f.close()
 
 
 def _closed_port():
@@ -52,10 +27,11 @@ def _closed_port():
 def test_icl_keeps_the_hello_and_each_answer_and_sends_only_read_only_queries(fake_icl):
     port, seen = fake_icl
     r = discovery.icl(port, timeout_s=2)
-    assert r["answered"] and r["hello"].startswith("Instrument Control Server!")
-    assert r["queries"]["inst_status"].strip() == "inst_status: ok"
+    assert r["answered"] and "Remote Command Interface server: (ICL)" in r["hello"]
+    assert r["queries"]["inst_getInstState"]["values"] == ["Unknown"]
+    assert r["queries"]["inst_status"]["code"] == -102 and "not initialized" in r["queries"]["inst_status"]["raw"]
     assert seen == list(discovery.READ_ONLY)
-    assert all(q.startswith(("inst_", "lmb_")) and not any(w in q for w in ("set", "On", "Off", "Start", "move", "Open"))
+    assert all(q.startswith(("inst_", "lmb_", "get ")) and not any(w in q for w in ("set", "On", "Off", "Start", "move", "Open", "put"))
                for q in discovery.READ_ONLY)                    # nothing that sets, moves, lights or starts
 
 
@@ -116,12 +92,13 @@ def test_processes_leave_out_duettat_itself():
 
 
 def test_status_sees_ezspec_by_its_launcher_and_icl(monkeypatch):
-    procs = [{"name": "launcher.exe", "exe": r"C:\Program Files\HORIBA Scientific\EzSpec\launcher.exe", "pid": 1},
+    procs = [{"name": "developermode.exe", "exe": r"C:\\Program Files\\HORIBA Scientific\\EzSpec\\developermode.exe", "pid": 3},
+             {"name": "launcher.exe", "exe": r"C:\Program Files\HORIBA Scientific\EzSpec\launcher.exe", "pid": 1},
              {"name": "icl.exe", "exe": r"C:\Program Files\HORIBA Scientific\EzSpec\icl.exe", "pid": 2}]
     monkeypatch.setattr(discovery, "processes", lambda ports=True: procs)
     b = discovery.brief()
     assert b["ezspec_running"] and b["icl_running"]
-    monkeypatch.setattr(discovery, "processes", lambda ports=True: procs[1:])
+    monkeypatch.setattr(discovery, "processes", lambda ports=True: procs[2:])
     assert not discovery.brief()["ezspec_running"]
 
 

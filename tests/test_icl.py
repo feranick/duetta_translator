@@ -1,0 +1,70 @@
+"""icl.py: ICL's replies parsed as they came at the PC (tests/fake_icl.py holds the real bytes)."""
+import pytest
+
+from duetta_translator import icl
+from fake_icl import FakeIcl, OFFLINE
+
+
+@pytest.fixture
+def fake():
+    f = FakeIcl()
+    yield f
+    f.close()
+
+
+def _raw(cmd):
+    return OFFLINE[cmd].decode()
+
+
+def test_a_value_then_its_code():
+    r = icl.parse("inst_getInstState", _raw("inst_getInstState"))
+    assert (r.ok, r.value, r.code, r.errors) == (True, "Unknown", 0, [])
+
+
+def test_an_error_in_icl_s_words_with_its_number():
+    r = icl.parse("inst_status", _raw("inst_status"))
+    assert not r.ok and r.code == -102 and r.values == []
+    assert r.errors == ["instrument_abstraction::_getInstConfigOrStatus - instrument not initialized!"]
+
+
+def test_values_before_an_error_are_kept():
+    r = icl.parse("lmb_lampStatus", _raw("lmb_lampStatus"))
+    assert r.values == ["0", "0"] and r.errors == ["LMB not open!"] and r.code == -203 and not r.ok
+
+
+def test_a_reply_with_no_code_is_not_ok():
+    r = icl.parse("x", "\r\nError: Unknown command\r\n")
+    assert r.code is None and not r.ok and r.values == ["Error: Unknown command"]
+
+
+def test_the_client_reads_the_hello_and_each_reply_to_its_prompt(fake):
+    with icl.Client("127.0.0.1", fake.port, timeout_s=2) as c:
+        assert "Remote Command Interface server: (ICL)" in c.hello
+        assert c.ask("inst_getInstState").value == "Unknown"
+        assert c.ask("inst_status").code == -102
+    assert fake.seen == ["inst_getInstState", "inst_status"]
+
+
+def test_replies_arriving_in_pieces_are_put_together():
+    f = FakeIcl(split=True)
+    try:
+        with icl.Client("127.0.0.1", f.port, timeout_s=2) as c:
+            assert c.ask("lmb_lampStatus").code == -203
+    finally:
+        f.close()
+
+
+def test_one_command_one_line(fake):
+    with icl.Client("127.0.0.1", fake.port, timeout_s=2) as c, pytest.raises(ValueError):
+        c.ask("inst_getInstState\r\ninst_lampOn")
+    assert fake.seen == []
+
+
+def test_no_icl_says_where_it_comes_from():
+    import socket
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    port = s.getsockname()[1]
+    s.close()
+    with pytest.raises(icl.IclError, match="acquisition interface"):
+        icl.Client("127.0.0.1", port, timeout_s=1).open()

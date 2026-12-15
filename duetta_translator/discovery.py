@@ -27,10 +27,12 @@ from pathlib import Path
 
 ICL_PORT = 25000                       # icl.exe's command channel (QTcpServer::listen(Any, 25000)); data on 25001
 READ_ONLY = ("inst_isConnected", "inst_getHdwInitState", "inst_getInstState", "inst_status", "inst_configuration",
-             "inst_busyFlags", "lmb_lampStatus")         # ICL's queries (ibl.dll sends them as is): nothing else is sent
+             "inst_busyFlags", "inst_getErrorLog", "lmb_lampStatus",   # ICL's queries (ibl.dll sends them as is)
+             "get help")                                  # ICL's parameter list ("usage: get help | <param_name>")
 MATCH = re.compile(r"horiba|ezspec|duetta|^icl", re.I)      # folders
 PROCESS = re.compile(r"horiba|ezspec|^icl", re.I)          # processes: not "duetta" (duettat itself)
-EZSPEC_EXE = re.compile(r"[\\/]ezspec[\\/]launcher\.exe$|ezspec[^\\/]*\.exe$", re.I)   # EzSpec's program: EzSpec\\launcher.exe
+EZSPEC_EXE = re.compile(r"[\\/]ezspec[\\/](launcher|developermode)\.exe$|ezspec[^\\/]*\.exe$", re.I)
+#            EzSpec: launcher.exe (its start page), developermode.exe (its main window, "EzSpec (Release) 1.4.3.1")
 DUETTA_USB = "VID_0C9B&PID_0416"                        # "HORIBA Scientific Duetta" (hjycyusb3devs.inf)
 MAX_FILES = 300                        # names listed under HORIBA's folders, at most
 SHOWN = (".exe", ".dll", ".json", ".xml", ".config", ".ini", ".txt", ".ezspec_method")
@@ -130,46 +132,24 @@ def usb_devices(timeout_s: float = 30) -> list[dict]:
 
 
 def icl(port: int | None = None, host: str = "127.0.0.1", queries=READ_ONLY, timeout_s: float = 3.0) -> dict:
-    """ICL at host:port, read only: what it says on connecting (its hello), then each of `queries` with its answer,
-    as ICL wrote them (text, as they came); or why nothing answered. Lines go out ending in CR LF: ICL trims what it
-    reads, so either ending it uses works."""
-    import socket
+    """ICL at host:port, read only: its hello, then each of `queries` with its reply, parsed (icl.Reply) and as it
+    came; or why nothing answered."""
+    from . import icl as I
     port = ICL_PORT if port is None else port
     out = {"address": f"{host}:{port}", "answered": False}
     try:
-        sock = socket.create_connection((host, port), timeout=timeout_s)
-    except OSError as ex:
-        return {**out, "error": f"{type(ex).__name__}: {ex}"}
-    with sock:
-        out["answered"] = True
-        out["hello"] = _read(sock, timeout_s)
-        out["queries"] = {}
-        for q in queries:
-            try:
-                sock.sendall((q + "\r\n").encode("ascii"))
-                out["queries"][q] = _read(sock, timeout_s)
-            except OSError as ex:
-                out["queries"][q] = f"error: {type(ex).__name__}: {ex}"
-                break
+        with I.Client(host, port, timeout_s) as c:
+            out.update(answered=True, hello=c.hello, queries={})
+            for q in queries:
+                try:
+                    r = c.ask(q)
+                    out["queries"][q] = {**r.said(), "raw": r.raw}
+                except I.IclError as ex:
+                    out["queries"][q] = {"error": str(ex)}
+                    break
+    except I.IclError as ex:
+        return {**out, "error": str(ex)}
     return out
-
-
-def _read(sock, timeout_s: float, quiet_s: float = 0.3, cap: int = 65536) -> str:
-    """What the peer sends until it goes quiet (quiet_s after the first bytes, timeout_s before them)."""
-    import socket
-    chunks, total = [], 0
-    sock.settimeout(timeout_s)
-    while total < cap:
-        try:
-            b = sock.recv(4096)
-        except socket.timeout:
-            break
-        if not b:
-            break
-        chunks.append(b)
-        total += len(b)
-        sock.settimeout(quiet_s)
-    return b"".join(chunks).decode("utf-8", errors="replace")
 
 
 def _part(fn, *args):

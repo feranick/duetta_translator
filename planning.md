@@ -113,9 +113,9 @@ learned, here.
 - Also in the install: `developermode.exe`, `appOpticalTest.exe` (HORIBA's service and factory tools: never used by
   duettat), the Apps (`appA260.exe`, ...).
 
-Not yet known (the first probe at the PC, then by hand): the line ending ICL expects (it trims what it reads, so the
-probe sends CR LF), its hello and the format of its answers, whether a second client beside EzSpec is accepted, the
-port in `icl_settings.ini` if it overrides 25000, the binary channel's packet format.
+Known since the third probe (below): CR LF works, ICL's hello and answers, a second client is accepted. Not yet known:
+what ICL answers with the instrument initialized, ICL's parameter list (`get help`), whether ICL stops when EzSpec
+closes, the binary channel's packet format (25001), whether EzSpec notices another client's commands.
 
 ### The candidates, in GUIDE.md section 3's order
 
@@ -156,8 +156,33 @@ and the Duetta initialized. Beside it: a screenshot of EzSpec's About and of its
    switched off from one Windows does not know (now: HORIBA's devices present or not, by vendor id 0C9B too, and
    `duetta_usb`); the session was always null.
 
-Next (setup 2026.12.15.2): the Duetta switched on, EzSpec in its acquisition interface (EZ), then `duettat probe`;
-and once with the Duetta on and EzSpec closed (does Windows list it as present?).
+3. **EzSpec offline, in its acquisition interface** (setup 2026.12.15.2; the Duetta switched off; EzSpec's window:
+   "HORIBA Scientific - EzSpec (Release) 1.4.3.1 (c66a48b1)", menus File, View, Lamp, Instrument, Help). **ICL runs
+   and answers.**
+   - Processes, all in the RDP desktop session 7, account `WIN\ferralis`: `launcher.exe` (the start page),
+     `developermode.exe` (**EzSpec's main window**: the PID in its title), `icl.exe`.
+   - **ICL listens on `0.0.0.0:25000`, `0.0.0.0:25001`, `[::]:25000`, `[::]:25001`: every interface.**
+   - Its hello: `"\r\nRemote Command Interface server: (ICL)\r\r\n\ncmd: "`, a prompt `cmd: ` after every answer.
+     CR LF ends a command. It took duettat's connection beside EzSpec's.
+   - Its answers: the values, then the return code, then the prompt. `inst_isConnected` 0 (code 0),
+     `inst_getHdwInitState` 0, `inst_getInstState` "Unknown", `inst_busyFlags` 0; `inst_status` and
+     `inst_configuration`: `[E]: instrument_abstraction::_getInstConfigOrStatus - instrument not initialized!`, -102;
+     `lmb_lampStatus`: 0, 0, `[E]: LMB not open!`, -203. So EzSpec's offline mode runs ICL with no instrument
+     initialized (its emulation is EzSpec's, not ICL's).
+   - USB: Windows knows "HORIBA Scientific Duetta" (`VID_0C9B&PID_0416`) and "HORIBA Scientific Compact CCD FL"
+     (`VID_0C9B&PID_000E`), both absent (the Duetta off), Manufacturer "Cypress", Status "Unknown".
+   - Settings: `serviceReport_Settings.ini` (EzSpec's Auto Cal: 460-480 nm, peak 473.4 nm; Water Raman: excitation
+     350 nm, emission 365-500 nm, 5 nm band passes, 20 s, 2 accumulations; the band passes 1, 2, 3, 5, 10, 20 nm as
+     slit positions 1-6).
+
+   From it, 2026.12.15.3: `icl.py`, duettat's ICL client (the hello, a command a line, the answer read to the
+   prompt and parsed: values, `[E]` errors, the code, the raw text kept), tested against `tests/fake_icl.py`, which
+   answers with these bytes; the probe asks two more read-only queries, `get help` (ICL's parameter list) and
+   `inst_getErrorLog`, and counts `developermode.exe` as EzSpec.
+
+Next, with the Duetta on (2026-12-16): EzSpec's acquisition interface with the instrument initialized, then
+`duettat probe` (every query should then answer; `inst_configuration` is the instrument's own description); then
+EzSpec closed, the Duetta on: is it present in Windows, and does ICL stop with EzSpec?
 
 ## 2. The study kinds
 
