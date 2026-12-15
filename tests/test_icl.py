@@ -33,8 +33,13 @@ def test_values_before_an_error_are_kept():
 
 
 def test_a_reply_with_no_code_is_not_ok():
-    r = icl.parse("x", "\r\nError: Unknown command\r\n")
-    assert r.code is None and not r.ok and r.values == ["Error: Unknown command"]
+    r = icl.parse("x", "\r\nsomething\r\n")
+    assert r.code is None and not r.ok and r.values == ["something"]
+
+
+def test_an_unknown_command_as_icl_answers_it():
+    r = icl.parse("put log_commands 1", "\r\nError: Unknown command\r\n-501\r\n")
+    assert not r.ok and r.code == -501 and r.errors == ["Unknown command"] and r.values == []
 
 
 def test_the_client_reads_the_hello_and_each_reply_to_its_prompt(fake):
@@ -91,13 +96,13 @@ def test_a_parameter_s_value_and_an_empty_one(fake):
 
 
 @pytest.mark.parametrize("cmd", ["inst_getInstState", "get help", "get node_version", "get spg_fitParams[3]",
-                                 "put log_commands 1", "put log_commands 0"])
+                                 "set log_commands 1", "set log_commands 0"])
 def test_duettat_icl_sends_reads_and_the_log_switch(cmd):
     assert icl.refusal(cmd) is None
 
 
 @pytest.mark.parametrize("cmd", ["inst_lampOn", "inst_initialize", "inst_acqStart", "inst_tempOn 25", "lmb_monoMoveTo 500",
-                                 "put spg_intTime 100", "put log_commands 2", "put log_commands 1 x", "get node_id; inst_lampOn",
+                                 "set spg_intTime 100", "set log_commands 2", "set log_commands 1 x", "put log_commands 1", "get node_id; inst_lampOn",
                                  "shutdown", "get", "inst_firmwareUpdate", "qnw_setSetPoint 40"])
 def test_duettat_icl_refuses_everything_else(cmd):
     assert "is not sent" in icl.refusal(cmd)
@@ -111,7 +116,7 @@ def test_one_refused_command_sends_none(fake):
 def test_duettat_icl_from_the_command_line(fake, capsys):
     import json
     from duetta_translator import cli
-    cli.main(["icl", "get node_version", "put log_commands 1", "--port", str(fake.port)])
+    cli.main(["icl", "get node_version", "set log_commands 1", "--port", str(fake.port)])
     out = json.loads(capsys.readouterr().out)
     assert out["replies"][0]["values"] == ["1.0.0.0 - Built Apr 21 2023-13:54:32"]
-    assert fake.seen == ["get node_version", "put log_commands 1"]
+    assert fake.seen == ["get node_version", "set log_commands 1"]

@@ -25,7 +25,7 @@ OFFLINE = {        # command -> what ICL answered before its prompt
     "get inst_osXovers[0]": b"\r\n700\r\n0\r\n",
     "get inst_osXovers[1]": b"\r\n440\r\n0\r\n",
 }
-UNKNOWN = b"\r\nError: Unknown command\r\n-1\r\n"           # icl.exe's words; the code is a guess (not seen yet)
+UNKNOWN = b"\r\nError: Unknown command\r\n-501\r\n"         # as ICL answered `put log_commands 1` (2026-12-15)
 
 
 class FakeIcl:

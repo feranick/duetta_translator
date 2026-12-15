@@ -72,6 +72,8 @@ def parse(command: str, raw: str) -> Reply:
         m = _LEVEL.match(ln)
         if m and m.group(1) == "E":
             r.errors.append(m.group(2))
+        elif ln.startswith("Error:"):                     # the command parser's own: "Error: Unknown command" (-501)
+            r.errors.append(ln[len("Error:"):].strip())
         elif m:
             r.notes.append(ln)
         else:
@@ -165,7 +167,7 @@ def parameter_names(help_reply: Reply) -> list[str]:
 READ_QUERIES = ("inst_isConnected", "inst_getHdwInitState", "inst_getInstState", "inst_status", "inst_configuration",
                 "inst_busyFlags", "inst_getErrorLog", "lmb_lampStatus", "get help")
 _GET = re.compile(r"get \w+(\[\d+\])?")
-_LOG = re.compile(r"put log_commands [01]")
+_LOG = re.compile(r"set log_commands [01]")      # ICL's setter is `set` (ibl.dll: "set inst_forceLmbV %1"); `put`: -501
 
 
 def refusal(command: str) -> str | None:
@@ -173,7 +175,7 @@ def refusal(command: str) -> str | None:
     if command in READ_QUERIES or _GET.fullmatch(command) or _LOG.fullmatch(command):
         return None
     return (f"{command!r} is not sent: `duettat icl` sends only ICL's read-only queries ({', '.join(READ_QUERIES)}), "
-            "`get <parameter>` and `put log_commands 0|1` (planning.md section 1)")
+            "`get <parameter>` and `set log_commands 0|1` (planning.md section 1)")
 
 
 def run(commands: list[str], host: str = "127.0.0.1", port: int | None = None, timeout_s: float = 5.0) -> dict:

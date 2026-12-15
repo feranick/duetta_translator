@@ -181,7 +181,7 @@ def main(argv=None) -> int:
     p.add_argument("--sim", action="store_true", help="serve the simulated instrument")
     p = sub.add_parser("probe", help="everything readable about the instrument, as JSON (to paste)")
     p.add_argument("--direct", action="store_true", help="from this process, not through a running bridge")
-    p = sub.add_parser("icl", help="ICL's read-only queries, get <parameter>, put log_commands 0|1 (planning.md)")
+    p = sub.add_parser("icl", help="ICL's read-only queries, get <parameter>, set log_commands 0|1 (planning.md)")
     p.add_argument("commands", nargs="+", help='each one ICL command, quoted: "get node_version"')
     p.add_argument("--port", type=int, default=0)
     p = sub.add_parser("connect", help="the Claude app's entry for another computer: duettat-mcp over SSH")

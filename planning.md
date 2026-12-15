@@ -202,11 +202,16 @@ and the Duetta initialized. Beside it: a screenshot of EzSpec's About and of its
    to be learned with the instrument (`spg_intTime` 500 is probably ms).
 
    **Decided (Nicola, 2026-12-15): ICL's command log on for tomorrow's spectra.** `log_commands` (0 now) suggests ICL
-   can log every command it receives; set to 1 (`put log_commands 1`: ICL's own logging, nothing of the
+   can log every command it receives; set to 1 (`set log_commands 1`: ICL's own logging, nothing of the
    instrument), EzSpec's own command stream for one absorbance spectrum and one emission spectrum should land in
    `icl_log.txt`: the exact sequence duettat must send. Put back to 0 after. 2026.12.15.5 adds `duettat icl` to
    send it (read-only queries, `get`, and this switch only: `icl.refusal`), and TESTING.md (L0 tonight, R1-R5
    tomorrow).
+6. **L0, the log switch** (2026.12.15.5, 18:53): `put log_commands 1` answered `Error: Unknown command`, **-501**:
+   ICL's setter is **`set`** (EzSpec's client sends `set inst_forceLmbV %1`; icl.exe's "%s set to: "), the `put`
+   in its usage text is not a command. `log_commands` stayed 0. No `icl_log*.txt` under AppData, LocalAppData or
+   Documents (ICL writes `icl_log.txt` into each data folder). 2026.12.15.6: `duettat icl` sends `set log_commands
+   0|1`; ICL's "Error: ..." lines are errors.
 
 Next, with the Duetta on (2026-12-16): EzSpec's acquisition interface with the instrument initialized, then
 `duettat probe` (every query should then answer; `inst_configuration` is the instrument's own description); then
