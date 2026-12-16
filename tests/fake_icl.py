@@ -24,6 +24,10 @@ OFFLINE = {        # command -> what ICL answered before its prompt
     "get lmb_fwVersion": b"\r\n\r\n0\r\n",
     "get inst_osXovers[0]": b"\r\n700\r\n0\r\n",
     "get inst_osXovers[1]": b"\r\n440\r\n0\r\n",
+    # ICL's own command log, as it answered (2026.12.15.6, 19:00)
+    "set log_commands 1": b"\r\nlog_commands set to: 1\r\n0\r\n",
+    "set log_commands 0": b"\r\nlog_commands set to: 0\r\n0\r\n",
+    "get log_commands": b"\r\n0\r\n0\r\n",
 }
 UNKNOWN = b"\r\nError: Unknown command\r\n-501\r\n"         # as ICL answered `put log_commands 1` (2026-12-15)
 

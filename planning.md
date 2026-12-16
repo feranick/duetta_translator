@@ -65,7 +65,7 @@ the same name and the same `ccd_*`/`mono_*` families, a different transport.
 
 ### EzSpec's own ICL (2026-12-15, from EzSpec 1.4.3's installer)
 
-Nicola's copy of the Duetta's software (`~/Desktop/duetta` on his Mac: EzSpec's InstallShield setup, the manuals,
+Nicola's copy of the Duetta's software (`~/Desktop/instruments/duetta` on his Mac: EzSpec's InstallShield setup, the manuals,
 the factory test report, examples) was unpacked (`unshield`) and its programs read statically (strings, imports, and
 the disassembly around the network calls). Nothing of HORIBA's is in this repository (it is public): only what was
 learned, here.
@@ -212,6 +212,10 @@ and the Duetta initialized. Beside it: a screenshot of EzSpec's About and of its
    in its usage text is not a command. `log_commands` stayed 0. No `icl_log*.txt` under AppData, LocalAppData or
    Documents (ICL writes `icl_log.txt` into each data folder). 2026.12.15.6: `duettat icl` sends `set log_commands
    0|1`; ICL's "Error: ..." lines are errors.
+7. **L0 passed** (2026.12.15.6, 19:00): `set log_commands 1` -> "log_commands set to: 1", code 0; `get
+   log_commands` 1; `set log_commands 0` -> "log_commands set to: 0", read back 0. A parameter is set with
+   `set <name> <value>`, its answer "<name> set to: <value>" then 0. Where ICL writes the logged commands: R3,
+   with the Duetta on (each data folder's `icl_log.txt`, presumably).
 
 Next, with the Duetta on (2026-12-16): EzSpec's acquisition interface with the instrument initialized, then
 `duettat probe` (every query should then answer; `inst_configuration` is the instrument's own description); then

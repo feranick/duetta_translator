@@ -120,3 +120,8 @@ def test_duettat_icl_from_the_command_line(fake, capsys):
     out = json.loads(capsys.readouterr().out)
     assert out["replies"][0]["values"] == ["1.0.0.0 - Built Apr 21 2023-13:54:32"]
     assert fake.seen == ["get node_version", "set log_commands 1"]
+
+
+def test_the_log_switch_as_icl_answered(fake):
+    r = icl.run(["set log_commands 1", "get log_commands"], port=fake.port, timeout_s=2)
+    assert r["ok"] and r["replies"][0]["values"] == ["log_commands set to: 1"] and r["replies"][0]["code"] == 0

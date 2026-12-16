@@ -22,6 +22,7 @@ Get-ChildItem -Recurse $env:APPDATA, $env:LOCALAPPDATA, "$env:USERPROFILE\Docume
 ```
 
 L0 with 2026.12.15.5 (2026-12-15): `put log_commands 1` answered "Error: Unknown command", -501 (ICL's setter is `set`); `log_commands` stayed 0; no `icl_log*.txt` under AppData or Documents. Again with .6.
+**L0 passed with 2026.12.15.6** (19:00): `set log_commands 1` answered "log_commands set to: 1", code 0; `get log_commands` read 1; `set log_commands 0` put it back (read 0). Where ICL writes the commands it logs: R3.
 
 ## Phase 1: reading, the Duetta on (2026-12-16)
 
