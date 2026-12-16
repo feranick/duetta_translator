@@ -36,8 +36,11 @@ Workflow: study_format once; instrument (report its warnings, such as a dialog o
 order they run: they may reach duettat sorted alphabetically); study_status(request, wait_s=40) until it ends.
 
 Reporting: what the tools returned, and nothing presented as more than that (instront, at the PC, 2026-12-12).
-- Values in the units returned (nm, °C) and in ICL's words ("Open", "Closed", "Idle"); a conversion only beside it,
-  never in its place.
+- Values under the names, in the units and in the words returned: the reading's names are EzSpec's (its Current
+  Status of Duetta: Ex. and Em. Filter Wheel 1 and 2, band passes, Ref. and Abs. Detector), units nm, µA, °C, words
+  as ICL's ("Open", "Closed", "Idle"); a conversion only beside it, never in its place. Do not rename a part.
+- Each value by itself: do not explain one value by another (a detector's 0 µA by a closed shutter, say), nor say
+  what is "expected": duettat does not know why a value is what it is.
 - An error: ICL's or EzSpec's own words, as returned. duettat does not know its cause: do not guess one, and say
   it is not known.
 - What to do in EzSpec: only what duettat's answers say (a refusal's text, a warning). Its menus, procedures

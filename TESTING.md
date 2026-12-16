@@ -62,7 +62,7 @@ is refused until a person has reviewed the profile).
 |---|---|---|---|
 | C1 | EzSpec in its acquisition window, the Duetta initialized: `duettat instrument`, at the PC and over SSH from the Mac | reachable, ready, ICL "Idle", the excitation, band passes, filters, shutters, lamp, lid, holder and CCD temperature as EzSpec's View > Status shows them | no |
 | C2 | `duettat run examples\studies.json` (a `reading` and a 1 s `wait`), then `duettat study-status <id> --wait 20` | finished; the reading's values as C1's | no |
-| C3 | The Claude app on the Mac with `duettat connect`'s entry: "What is the Duetta's state?" | it calls `instrument` or runs a `reading`; it reports ICL's words and units, adds no cause and no step in EzSpec of its own | no |
+| C3 | The Claude app on the Mac with `duettat connect`'s entry: "What is the Duetta's state?" | it calls `instrument` or runs a `reading`; it reports EzSpec's names (Current Status of Duetta) and units (nm, µA, °C), adds no cause and no step in EzSpec of its own | no |
 | C4 | Close EzSpec's acquisition window; C1 and C3 again | not reachable, the reason says to open EzSpec and click EZ; the chat says so and does not suggest a way around | no |
 | C5 | Reopen EzSpec, click EZ; `duettat instrument` during its initialization, then after | "Initializing": not ready, waiting for Idle; then ready | no |
 | C6 | `duettat run` a `diagnostics` (the admin's) | the configuration (lamp hours, filter lists, the CCD's coefficients), ICL's version, the crossovers 700 and 440, the error log | no |
@@ -76,3 +76,25 @@ Setup): Lamp On, Excitation wavelength 350 nm, Ex. Filter Wheel1 Open, **Ex. Fil
 0 µA, Sample Tray "Standard Sin..." (Method Setup: "Standard Single Cuvette Holder"), Em.Filter Wheel1 Open,
 **Em.Filter Wheel2 Open (ICL's `em_polarizer_1`)**, Emission band pass 1 nm: every value as duettat's. 2026.12.16.3
 names them as EzSpec does, band passes in nm, the detectors in µA.
+
+**C2 passed** (2026.12.16.3, 11:57): `duettat run examples\studies.json` at the PC, then `duettat study-status
+20261216_115743_565_ef64 --wait 20`: finished in 1.6 s, both studies complete. "now" (the reading, 0.06 s): reachable,
+ready, "Idle", every value under EzSpec's names and as C1's (Lamp On, 350 nm, filter wheels Open, shutters Closed, band
+passes 5 and 1 nm, Standard Single Cuvette Holder, lid and lamp door Closed; live: detectors 0 µA, CCD 5.09 °C); the
+ICL parts left out of the result, as they should be. "settle" (wait): 1.0 s. Nothing restored, no go-ahead asked.
+
+C3, the entry (12:00): the SSH check from the Mac (`ssh -T -x -o BatchMode=yes ... python.exe -m
+duetta_translator.cli instrument`) printed C1's values, no password asked; the Claude app with the entry lists
+duettat's tools (instrument, run_studies, study_status, study_format, validate_studies, jobs, confirm, cancel), and
+`instrument` from the app answered as C1 (12:01). `duettat connect` without `--on-path` gave the full-python
+command; `duettat-mcp` (as ftirt's entry) works the same, duettat being on the PC's PATH over SSH.
+
+**C3 failed twice in its wording** (2026.12.16.3, 12:12, a new chat in the Claude app): it called `instrument` and
+every value was right (idle and ready, lamp on, door closed, 350 nm, band passes 5 and 1 nm, shutters closed,
+detectors 0 µA, CCD 5.07 °C, Standard Single Cuvette Holder, lid closed; the 11:57 request from `jobs`), but (1)
+"both filter wheels open, polarizer open" on each side: it read ICL's `parts` (`ex_polarizer`, `em_polarizer_1`,
+EzSpec's filter wheels 2) beside the reading, so counted the wheels 2 twice under ICL's name; (2) "so the reference
+and absorbance detectors read 0 µA, as you'd expect": a cause of its own, linking two values. 2026.12.16.4: the
+reading (`instrument`, the `reading` kind) carries EzSpec's names only, ICL's parts going to the diagnostics
+(`icl_parts`); the MCP instructions say to keep the reading's names, never rename a part, and report each value by
+itself, without explaining one by another or saying what is expected. C3 again with 2026.12.16.4.

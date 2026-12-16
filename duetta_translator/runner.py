@@ -42,7 +42,7 @@ def _reading(inst, study, stopped) -> dict:
     st = inst.status()
     if not st.get("reachable"):
         raise RuntimeError(st.get("why") or "the Duetta is not reachable")
-    return {k: v for k, v in st.items() if k not in ("parts", "simulated")}
+    return {k: v for k, v in st.items() if k not in ("icl_parts", "simulated")}
 
 
 def _diagnostics(inst, study, stopped) -> dict:

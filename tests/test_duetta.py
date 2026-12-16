@@ -34,12 +34,14 @@ def test_status_in_icl_s_words(icl):
         "On", 350.0, "Open", "Open", "Closed", "Closed", 5.0, "Open", "Open", 1.0)
     assert st["sample_tray"] == "Standard Single Cuvette Holder (type 1)" and st["lid"] == "Closed"
     assert st["live"] == {"ref_detector_ua": 0.0, "abs_detector_ua": 0.0, "ccd_temperature_c": 5.09}
+    assert "parts" not in st and "icl_parts" not in st and "polarizer" not in str(st)   # C3: EzSpec's names only
     assert set(f.seen) == {"inst_getInstState", "inst_status"}                 # read only
 
 
 def test_snapshot_adds_the_configuration(icl):
     f = icl(READY)
     snap = instrument.local().snapshot()
+    assert snap["icl_parts"]["ex_polarizer"]["position"] == "Open"      # ICL's own names: diagnostics only
     assert snap["configuration"]["ex_lamp"]["total_on_hours"] == "235.9"
     assert snap["configuration"]["ex_filterwheel"]["position_list"] == "Closed,410LP,525LP,Closed,Open"
     assert snap["order_sorting_crossovers_nm"] == [700.0, 440.0] and snap["icl_version"].startswith("1.0.0.0")
@@ -72,4 +74,4 @@ def test_a_reading_from_a_request(icl, monkeypatch):
         api.study_status(r["request"])))
     assert st["state"] == "finished", st
     res = st["results"]["now"]
-    assert res["lamp"] == "On" and res["excitation_wavelength_nm"] == 350.0 and "parts" not in res
+    assert res["lamp"] == "On" and res["excitation_wavelength_nm"] == 350.0 and "icl_parts" not in res

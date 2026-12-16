@@ -155,19 +155,25 @@ class Duetta(Instrument):
             return {cmd: c.ask(cmd) for cmd in commands}
 
     def status(self) -> dict:
+        """The reading, under EzSpec's names only: ICL's own part names (its "polarizers", EzSpec's filter wheels 2)
+        stay out of it, since a chat reports what it is given (C3, 2026-12-16: "polarizer open" beside the wheels)."""
+        return self._status()[0]
+
+    def _status(self) -> tuple[dict, dict]:
+        """(the reading, ICL's inst_status parts: for diagnostics)."""
         from . import icl
         try:
             r = self._ask("inst_getInstState")
             state = r["inst_getInstState"].value
             if state in ("Initializing", "Unknown", None):     # inst_status refused while initializing (-127)
                 return {"reachable": True, "ready": False, "state": state,
-                        "why": f"ICL's state is {state!r}: EzSpec is initializing the Duetta; wait for 'Idle'"}
+                        "why": f"ICL's state is {state!r}: EzSpec is initializing the Duetta; wait for 'Idle'"}, {}
             st = self._ask("inst_status")["inst_status"]
         except icl.IclError as ex:
-            return {"reachable": False, "ready": False, "why": f"{NOT_OPEN} ({ex})"}
+            return {"reachable": False, "ready": False, "why": f"{NOT_OPEN} ({ex})"}, {}
         if not st.ok:
             return {"reachable": True, "ready": False, "state": state,
-                    "why": "ICL's inst_status: " + "; ".join(st.errors or st.values) + f" (code {st.code})"}
+                    "why": "ICL's inst_status: " + "; ".join(st.errors or st.values) + f" (code {st.code})"}, {}
         parts = _xml(st.values)
         g = lambda part, attr="position": (parts.get(part) or {}).get(attr)            # noqa: E731
         # EzSpec's names (its "Current Status of Duetta", 2026-12-16 11:49): ICL's ex_polarizer is EzSpec's
@@ -182,12 +188,14 @@ class Duetta(Instrument):
                 "emission_band_pass_nm": _f(g("em_bandwidth_1")), "lamp_door": g("ex_lamp", "door"),
                 "lid": g("sample_lid", "lidState"),
                 "live": {"ref_detector_ua": _f(g("ref")), "abs_detector_ua": _f(g("abs")),
-                         "ccd_temperature_c": _f(g("ccd", "temperature"))}, "parts": parts}
+                         "ccd_temperature_c": _f(g("ccd", "temperature"))}}, parts
 
     def snapshot(self) -> dict:
         from . import icl
-        st = self.status()
+        st, parts = self._status()
         out = {**st, "time": time.time()}
+        if parts:
+            out["icl_parts"] = parts                            # ICL's own names, for diagnostics only
         if not st.get("reachable"):
             from . import discovery
             out["pc"] = discovery.inventory()                   # why not: what runs on the PC, its USB devices
