@@ -29,7 +29,10 @@ FORMAT = {
                     "example": {"kind": "reading"}},
         "wait": {"seconds": "how long (0.1 to the profile's study_minutes_max); nothing is sent to the Duetta",
                  "example": {"kind": "wait", "seconds": 2}},
-        "diagnostics": {"what": "the admin's only, read only: every value EzSpec shows, and its open dialogs",
+        "diagnostics": {"what": "the admin's only, read only: the reading, ICL's own part names (icl_parts), the "
+                                "Duetta's configuration (lamp hours and starts, the wheels' position lists, the "
+                                "CCD's coefficients), ICL's version, the order-sorting crossovers (nm), ICL's error "
+                                "log; when ICL does not answer, what runs on the PC and its USB devices",
                         "example": {"kind": "diagnostics"}},
     },
     "conventions": ("A request is {name: study}; studies run in `order` (run_studies' list of the names), else in "

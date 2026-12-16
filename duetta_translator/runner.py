@@ -46,7 +46,8 @@ def _reading(inst, study, stopped) -> dict:
 
 
 def _diagnostics(inst, study, stopped) -> dict:
-    """The admin's, read only: everything the software shows, and its open dialogs."""
+    """The admin's, read only: Duetta.snapshot() (the reading, ICL's parts, configuration, version, crossovers, error
+    log; the PC's inventory when ICL does not answer), and any dialog (none known for EzSpec: duettat runs no bridge)."""
     return {"snapshot": inst.snapshot(), "dialogs": inst.dialogs()}
 
 

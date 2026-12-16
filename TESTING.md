@@ -120,3 +120,8 @@ connections, so EzSpec's acquisition window isn't open; "go to the PC, open EzSp
 words), nothing held or queued, the 11:57 request named; no way around suggested. The why said its point twice
 (NOT_OPEN, then ICL's error with its own "EzSpec starts it..."): 2026.12.16.6 gives the system's error once after it
 ("... (ConnectionRefusedError: [WinError 10061] ...)").
+
+**C5 passed** (2026.12.16.6, 16:07-16:08): EzSpec reopened, EZ clicked; `duettat instrument` six times during its
+initialization: reachable, not ready, "Initializing", the why "ICL's state is 'Initializing': EzSpec is initializing
+the Duetta; wait for 'Idle'"; the seventh: Idle and ready, every value as C1's (the CCD 5.08 °C). No error from ICL
+while initializing (inst_status is not asked then: it refuses with -127).
