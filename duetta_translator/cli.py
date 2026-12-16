@@ -15,7 +15,7 @@
                                            too) | at each of its log-ins | the task removed ("duettat session")
   duettat bridge status | ping               the bridge's heartbeat | one round trip through it
   duettat bridge [--sim]                     the bridge alone, in this console (tests, diagnosis)
-  duettat connect [--user U] [--host H]      the Claude app's entry for another computer (duettat-mcp over SSH)
+  duettat connect [--user U] [--host H] [--full-path]   the Claude app's entry for another computer (duettat-mcp over SSH)
   duettat probe [--direct]                   everything readable, as JSON, to paste (through the bridge when one
                                            runs; --direct: from this process, refused while a bridge holds it)
   duettat admin [--ssh USER@PC]              the facility's admin page (labt), in this computer's browser
@@ -195,7 +195,11 @@ def main(argv=None) -> int:
     p = sub.add_parser("connect", help="the Claude app's entry for another computer: duettat-mcp over SSH")
     p.add_argument("--user", help="the account to log in as (default this one)")
     p.add_argument("--host", help="this PC's name as the other computer reaches it (default its full name)")
-    p.add_argument("--on-path", action="store_true", help="duettat-mcp is on the machine's PATH (the installer's)")
+    g = p.add_mutually_exclusive_group()
+    g.add_argument("--on-path", dest="on_path", action="store_true", default=None,
+                   help="duettat-mcp, as on the machine's PATH (the default for the installed setup)")
+    g.add_argument("--full-path", dest="on_path", action="store_false",
+                   help="this Python's full path (the default for a pip install)")
     p = sub.add_parser("admin")
     p.add_argument("action", nargs="?", default="page", choices=["page", "init"])
     p.add_argument("--ssh", help="USER@PC: the instrument PC's page from this computer, over SSH")

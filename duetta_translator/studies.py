@@ -19,6 +19,10 @@ GO_AHEAD_KINDS: tuple = ()                  # none yet: nothing in this version 
 # lists of numbers, of rows of numbers or of records of numbers, whatever their names (instront 2026.12.12).
 WHOLE_IN_CHAT: tuple = ()
 CUT_IN_CHAT = "all"
+# A line of this instrument's own after labt's reporting note, in every `instrument` and `study_status` answer
+# (labt 2026.12.16.1: chats linked values of their own accord despite the instructions; the note travels with them).
+REPORTING = ("The names are EzSpec's (its Current Status of Duetta) and the units nm, µA and °C: keep "
+             "both. Say a detector's reading alone, never with the shutters' state as its reason.")
 
 FORMAT = {
     "kinds": {

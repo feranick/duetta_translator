@@ -39,8 +39,9 @@ Reporting: what the tools returned, and nothing presented as more than that (ins
 - Values under the names, in the units and in the words returned: the reading's names are EzSpec's (its Current
   Status of Duetta: Ex. and Em. Filter Wheel 1 and 2, band passes, Ref. and Abs. Detector), units nm, µA, °C, words
   as ICL's ("Open", "Closed", "Idle"); a conversion only beside it, never in its place. Do not rename a part.
-- Each value by itself: do not explain one value by another (a detector's 0 µA by a closed shutter, say), nor say
-  what is "expected": duettat does not know why a value is what it is.
+- Each value by itself: no link between two values (a detector's 0 µA and a closed shutter, say), no cause, no "as
+  expected": duettat does not know why a value is what it is (each instrument and study_status answer repeats this
+  in `reporting`; follow it).
 - An error: ICL's or EzSpec's own words, as returned. duettat does not know its cause: do not guess one, and say
   it is not known.
 - What to do in EzSpec: only what duettat's answers say (a refusal's text, a warning). Its menus, procedures
