@@ -150,6 +150,12 @@ understood**.
   each scans **downward from 800 nm** in three sets split at the order-sorting crossovers (`inst_osXovers` 700,
   440): 800-700 nm in zone 0 with the excitation filter wheel at 3 (525LP), 698-440 in zone 1 at 2 (410LP), 438-300
   in zone 2 at 5 (Open); detectors Ref and Trans (no CCD), no averaging. 251 points a phase, 72 s in all.
+  Three more (2026-03-06, a glass and two quartz slides, 250-1000 nm, 2 nm, 50 ms, 1 nm band pass, slit position
+  1): the same three zones (1000-700 nm at 525LP, 151 points; 698-440 at 410LP; 438-250 Open), 376 points a phase,
+  130 s in all; **Mode Both gives two traces, "<sample> 250-1000 Absorbance" and "... %Transmittance"**; the
+  holder the universal tray (`sample_plate` type 3, "-UNI"; the standard cuvette holder is type 1): ICL knows which
+  holder is in. The blank is measured with each run (`Measure_Blank` true, action After). The lamp: 179.3 h and 53
+  starts in March, 219.7 h and 89 in October.
 - **Capture Value** (`ui.Capture_Value_Single_Point`, excitation 470 nm, emission 607 nm, 5/5 nm, 1 s, 4
   accumulations): two phases, the sample (CCD, Ref, Trans; 410LP; shutter Auto) and the dark as above; the CCD
   (2048 pixels) snapped 4 times, 1 s each, 42.5 ms readout; the board's acquisition state in hex flags
