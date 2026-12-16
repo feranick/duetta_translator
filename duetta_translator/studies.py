@@ -23,6 +23,15 @@ CUT_IN_CHAT = "all"
 # (labt 2026.12.16.1: chats linked values of their own accord despite the instructions; the note travels with them).
 REPORTING = ("The names are EzSpec's (its Current Status of Duetta) and the units nm, µA and °C: keep "
              "both. Say a detector's reading alone, never with the shutters' state as its reason.")
+# This instrument's own reporting rules, as bullets ("- ..."), put after the template's in the MCP server's instructions
+# (its software's names and units, what never to rename): write them here, not in mcp_server.py, so the template's
+# own bullets merge at each `copier update` (labt 2026.12.16.2).
+REPORTING_RULES = """\
+- The reading's names are EzSpec's (its Current Status of Duetta: Ex. and Em. Filter Wheel 1 and 2, the band passes,
+  Ref. and Abs. Detector), its units nm, µA, °C, its words ICL's ("Open", "Closed", "Idle"). Do not rename a part.
+- Each value by itself holds for a detector's µA beside a closed shutter too: duettat does not know why a value is
+  what it is.
+- An error may be in ICL's words as well as EzSpec's: give either as returned."""
 
 FORMAT = {
     "kinds": {

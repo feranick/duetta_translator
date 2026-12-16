@@ -153,3 +153,11 @@ no request running, STOP and the go-ahead greyed. Its first row, labt's "Bridge:
 the session's host: duettat's own requests reach ICL directly (R4), so it stays at 0.
 
 **Phase 2 passed** (C1-C7, 2026-12-16).
+
+`duettat admin init` (2026.12.16.8, 16:23, at the PC): the facility made at C:\ProgramData\duettat, its policy made,
+3 files copied, permissions set, the session certificate's fingerprint 58:53:27:58:...:E6:99. Next for the facility
+(phase 5): `duettat admin` (elevated) for the accounts and their limits.
+
+The session from SSH (2026.12.16.8, 16:26, from the Mac): `ssh -x <user>@<pc> duettat bridge start` "started duettat
+session in this account's desktop session (Running for WIN\ferralis)"; `duettat bridge ping`: ok, round trip
+0.112 s, the bridge 2026.12.16.8 in mode "instrument". NEW_TRANSLATOR.md step 7 done.

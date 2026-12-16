@@ -12,7 +12,7 @@ import argparse
 import functools
 import inspect
 
-from . import api
+from . import api, studies
 
 try:  # MCP Python SDK 2.x
     from mcp.server.mcpserver import MCPServer as _Server
@@ -22,7 +22,7 @@ except ImportError:  # 1.x
     from mcp.server.fastmcp.exceptions import ToolError
 
 # What the Duetta is, the kinds, and what a chat must never do on it (GUIDE.md section 6: keep the reporting rules).
-INSTRUCTIONS = """duettat runs studies on the Duetta, HORIBA's fluorescence and absorbance spectrometer, through
+_INSTRUCTIONS = """duettat runs studies on the Duetta, HORIBA's fluorescence and absorbance spectrometer, through
 EzSpec's instrument control (ICL). This version only reads: `reading` (the Duetta's state now) and `wait`; it sets,
 moves and measures nothing yet. EzSpec must be open in its acquisition window at the PC: when it is not, `instrument`
 says so, and a person at the PC opens it (you cannot). The lamp is on whenever the Duetta is powered: never suggest
@@ -36,14 +36,11 @@ Workflow: study_format once; instrument (report its warnings, such as a dialog o
 order they run: they may reach duettat sorted alphabetically); study_status(request, wait_s=40) until it ends.
 
 Reporting: what the tools returned, and nothing presented as more than that (instront, at the PC, 2026-12-12).
-- Values under the names, in the units and in the words returned: the reading's names are EzSpec's (its Current
-  Status of Duetta: Ex. and Em. Filter Wheel 1 and 2, band passes, Ref. and Abs. Detector), units nm, µA, °C, words
-  as ICL's ("Open", "Closed", "Idle"); a conversion only beside it, never in its place. Do not rename a part.
-- Each value by itself: no link between two values (a detector's 0 µA and a closed shutter, say), no cause, no "as
-  expected": duettat does not know why a value is what it is (each instrument and study_status answer repeats this
-  in `reporting`; follow it).
-- An error: ICL's or EzSpec's own words, as returned. duettat does not know its cause: do not guess one, and say
-  it is not known.
+- Values in the unit EzSpec shows (returned with each value), as on its screen; a conversion only beside it,
+  never in its place. Each value by itself: no link between two values, no cause, no "as expected" (each instrument
+  and study_status answer repeats this in `reporting`; follow it).
+- An error: EzSpec's own words, as returned. duettat does not know its cause: do not guess one, and say it
+  is not known.
 - What to do in EzSpec: only what duettat's answers say (a refusal's text, a warning). Its menus, procedures
   and settings are not known to duettat: anything you add is your suggestion, said as such, never as an instruction.
 - left_changed in a result: what still differs on the Duetta from before the request (the software's own stop may
@@ -51,6 +48,7 @@ Reporting: what the tools returned, and nothing presented as more than that (ins
 - compacted in an answer: those lists are evenly spaced items of longer ones (shown of how many, the first and the
   last among them), the full data in the request's results on the instrument PC: never present them as every value,
   nor compute a result from them as if complete.
+@@REPORTING_RULES@@
 
 The go-ahead (none of this version's kinds needs one): kinds that change the Duetta need a person to allow them first. When study_status shows awaiting_confirmation, show its
 question word for word and say where it can be answered (answer_in). Call confirm only with the person's own
@@ -61,6 +59,16 @@ Limits come from the profile a person reviewed; you cannot change them. On a sha
 through labt-client) the limits are this account's, set by the instrument's admin: a refusal says so and whom to
 ask; never suggest a way around it."""
 
+
+def instructions(rules: str = "") -> str:
+    """INSTRUCTIONS with the Duetta's own reporting lines after the template's (studies.REPORTING_RULES: its software's
+    names and units, what never to rename...). The template's bullets stay as they are, so a later change to them
+    merges at `copier update` (duettat 2026-12-16: its own edits to these bullets conflicted with the template's)."""
+    lines = "\n".join(line.rstrip() for line in (rules or "").strip("\n").splitlines())
+    return _INSTRUCTIONS.replace("@@REPORTING_RULES@@\n", lines + "\n" if lines.strip() else "")
+
+
+INSTRUCTIONS = instructions(getattr(studies, "REPORTING_RULES", ""))
 server = _Server("duettat", instructions=INSTRUCTIONS)
 USER_TOOLS = ("study_format", "validate_studies", "instrument", "run_studies", "study_status", "confirm", "cancel",
               "jobs")       # what a facility user's session serves (labt.sessions.MCPTools)
