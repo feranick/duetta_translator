@@ -49,7 +49,7 @@
  },
  {
   "name": "instrument",
-  "description": "The instrument now, read only: whether it can be reached, its state, and the request that holds it.",
+  "description": "The instrument now, read only: whether it can be reached, its state, and the request that holds it. Report\neach value as given and by itself: duettat does not know why a value is what it is, so never link two (a\ndetector's 0 \u00b5A is not 'expected' from a closed shutter: duettat does not say so).",
   "inputSchema": {
    "properties": {},
    "title": "instrumentArguments",

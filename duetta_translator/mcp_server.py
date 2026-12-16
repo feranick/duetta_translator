@@ -117,7 +117,9 @@ def validate_studies(studies: dict, order: list[str] | None = None) -> dict:
 
 @tool
 def instrument() -> dict:
-    """The instrument now, read only: whether it can be reached, its state, and the request that holds it."""
+    """The instrument now, read only: whether it can be reached, its state, and the request that holds it. Report
+    each value as given and by itself: duettat does not know why a value is what it is, so never link two (a
+    detector's 0 µA is not 'expected' from a closed shutter: duettat does not say so)."""
     return api.instrument()
 
 

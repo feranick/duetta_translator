@@ -98,3 +98,9 @@ and absorbance detectors read 0 µA, as you'd expect": a cause of its own, linki
 reading (`instrument`, the `reading` kind) carries EzSpec's names only, ICL's parts going to the diagnostics
 (`icl_parts`); the MCP instructions say to keep the reading's names, never rename a part, and report each value by
 itself, without explaining one by another or saying what is expected. C3 again with 2026.12.16.4.
+
+C3 with 2026.12.16.4 (12:20, a new chat): the names right (both filter wheels on each side, no polarizer; band
+passes, Sample tray, detectors in µA, CCD in °C), the values as C1's, the 11:57 request named. The cause again: "the
+reference and absorbance detectors both read 0 µA, which is what you'd expect with the shutters closed", despite
+the server's instructions. 2026.12.16.5 says it where the chat reads it when it answers: in `instrument`'s own
+description. C3 again with 2026.12.16.5.
