@@ -414,6 +414,30 @@ known (ICL's binary channel, 25001, or `lmb_acqFirstData`: from ibl.dll), with i
 monochromator, filter wheels and slits to their start; the shutter opens) and the person's act between phases
 (EzSpec's "Please insert sample." / "Please insert blank."). Then an emission spectrum, an EEM, kinetics.
 
+**EzSpec's absorbance, found (2026-12-16 evening; `absorbance.py`)**: from its run's `Signals.ezspec_data` (the
+detectors' traces: Dark, one point at 180 nm; Sample and Blank, 251 points each) and its result: each reading less
+the dark's, the absorbance detector over the reference detector, the sample's ratio over the blank's,
+A = -log10(((abs_s - abs_d)/(ref_s - ref_d)) / ((abs_b - abs_d)/(ref_b - ref_d))), equal to EzSpec's to 2e-16 at every
+point. Its `XCorrect_*` factors (one per order-sorting zone: 1.053, 1.409, 2.145) scale only its "blankCorrected"
+trace; they cancel in A. With R8 (the readings as EzSpec's), an absorbance kind needs only the three phases run
+and the go-ahead between them.
+
+**Decided (Nicola, 2026-12-16 17:40):**
+- **The blank is its own study.** A `blank` study (the blank's phase and the dark) then any number of `absorbance`
+  studies using it (each its sample's phase; A from that blank and dark), each behind its go-ahead (the person puts
+  the blank or the sample in the holder and closes the lid: EzSpec's "Please insert blank." / "Please insert
+  sample."). The same range, step, integration and band pass for a blank and the samples that use it.
+- **duettat starts and initializes ICL (option 2), from the session window** (the desktop session, so ICL is not
+  tied to an SSH connection): when EzSpec is closed and no ICL runs, the session window starts `icl.exe` from
+  EzSpec's folder; the first measurement initializes the Duetta (`inst_initialize`, the motors home) under its
+  go-ahead. Never beside EzSpec (one binary-channel client; EzSpec drives its own ICL).
+
+To build, in order: the session window's ICL (start, watch, stop with it); the kinds `blank` and `absorbance`
+(`acquire`'s run, for each phase: the sets, `inst_acqStart`, continue at Prepped and Stopped; STOP = `inst_acqStop`;
+the blank's points kept in the request for the samples after it); their results (the spectrum A per nm, the
+readings in a file); the simulator's version of both; the tests. Then, at the Duetta: a blank and two samples from
+the chat, against EzSpec's run of the same cuvettes.
+
 ## 3. Phases at the instrument
 
 TEMPLATE: each phase written down before it is run (GUIDE.md, section 7).
