@@ -196,6 +196,15 @@ def main(argv=None) -> int:
     p.add_argument("--yes", action="store_true", help="a person is at the Duetta and the sample lid is closed")
     p.add_argument("--timeout", type=float, default=120, help="s")
     p.add_argument("--port", type=int, default=0)
+    p = sub.add_parser("icl-acquire", help="one absorbance sample phase through ICL run alone, the data channel "
+                                           "recorded (TESTING.md R8): the Duetta moves, its shutters open")
+    p.add_argument("--yes", action="store_true", help="a person is at the Duetta, the sample in place, the lid closed")
+    p.add_argument("--range", nargs=2, type=float, metavar=("START", "END"), default=[300, 800], help="nm")
+    p.add_argument("--step", type=float, default=2, help="nm")
+    p.add_argument("--time", type=float, default=0.05, help="integration, s")
+    p.add_argument("--bandpass", type=float, default=5, help="nm: 1, 2, 3, 5, 10, 20")
+    p.add_argument("--timeout", type=float, default=300, help="s")
+    p.add_argument("--folder", help="where packets.bin and result.json go (default DUETTAT_OUT/icl-acquire/<time>)")
     p = sub.add_parser("connect", help="the Claude app's entry for another computer: duettat-mcp over SSH")
     p.add_argument("--user", help="the account to log in as (default this one)")
     p.add_argument("--host", help="this PC's name as the other computer reaches it (default its full name)")
@@ -235,6 +244,13 @@ def main(argv=None) -> int:
             from . import icl
             return _out(icl.check_absorbance(a.range[0], a.range[1], a.step, a.time, a.bandpass, a.method_index,
                                              a.check_arg, port=a.port or None))
+        if a.cmd == "icl-acquire":                         # duettat's own (TESTING.md R8)
+            import time as _t
+            from . import acquire, config
+            folder = Path(a.folder) if a.folder else config.out_dir() / "icl-acquire" / _t.strftime("%Y%m%d_%H%M%S")
+            r = acquire.acquire(a.yes, a.range[0], a.range[1], a.step, a.time, a.bandpass, folder, timeout_s=a.timeout)
+            short = {k: v for k, v in r.items() if k not in ("sets",)}
+            return _out(short)
         if a.cmd == "icl-init":                            # duettat's own (TESTING.md R7)
             from . import icl
             return _out(icl.initialize(a.yes, timeout_s=a.timeout, port=a.port or None))

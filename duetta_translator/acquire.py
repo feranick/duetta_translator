@@ -1,0 +1,205 @@
+"""acquire.py: `duettat icl-acquire`, duettat's first acquisition through ICL run alone (option 2; TESTING.md R8).
+
+One absorbance phase (the sample's, method index 0), loaded as EzSpec loads it (`acq.absorbance_sets`), run as
+EzSpec's own run went in ICL's log (2026-12-16 10:47-10:51): `inst_acqStart` (ICL prepares: the Duetta moves to
+the first set, "Prepped"), `inst_acqContinue` (the scan; "Stopped" at its end), `inst_acqContinue` (back to "Idle").
+Meanwhile ICL's binary channel (25001) is read and every byte kept as it came (`packets.bin`), with each packet's
+header as `binary.parse` reads it: what the packets hold is still to learn (planning.md "The data path").
+
+Only for a person at the Duetta (`--yes`), EzSpec closed (the binary channel has one client: connecting beside
+EzSpec takes EzSpec's data away), ICL "Idle". Any error, timeout or Ctrl+C sends `inst_acqStop`.
+"""
+from __future__ import annotations
+
+import json
+import socket
+import struct
+import sys
+import threading
+import time
+from pathlib import Path
+
+from . import icl
+
+MAGIC = 0xAA55
+HEADER = 20
+SIZE = {1: 1, 2: 2, 3: 4, 4: 4, 5: 8}            # bytes 4-5 of a header: an element's size (ibl.dll's CRClient)
+MAX_PAYLOAD = 0x4000
+
+
+def parse(data: bytes) -> dict:
+    """The packets in a recorded stream: each header's fields (bytes 0-1 magic, 2-3 kind, 4-5 element type, 6-7,
+    8-11 count, 12-15, 16-19) and its payload's length; a 1-byte payload also as text. Stops at the first header
+    that is not one (said in `stopped_at`)."""
+    out, i = [], 0
+    while i + HEADER <= len(data):
+        magic, kind, etype, f6, count, f12, f16 = struct.unpack_from("<HHHHIII", data, i)
+        size = SIZE.get(etype)
+        if magic != MAGIC or size is None or count * size > MAX_PAYLOAD:
+            return {"packets": out, "stopped_at": i, "bytes": len(data),
+                    "why": f"not a header at byte {i}: {data[i:i + HEADER].hex()}"}
+        n = count * size
+        if i + HEADER + n > len(data):
+            return {"packets": out, "stopped_at": i, "bytes": len(data), "why": "the last packet is incomplete"}
+        p = {"at": i, "kind": kind, "element_type": etype, "f6": f6, "count": count, "f12": f12, "f16": f16,
+             "payload_bytes": n}
+        payload = data[i + HEADER:i + HEADER + n]
+        if etype == 1:
+            p["text"] = payload.decode("latin-1")[:400]
+        elif n:
+            p["first_bytes"] = payload[:32].hex()
+        out.append(p)
+        i += HEADER + n
+    return {"packets": out, "stopped_at": None if i == len(data) else i, "bytes": len(data)}
+
+
+class _Reader:
+    """ICL's binary channel, read into memory as it comes (a thread), with the time of each chunk."""
+
+    def __init__(self, host: str, port: int):
+        self.sock = socket.create_connection((host, port), timeout=5)
+        self.sock.settimeout(0.5)
+        self.data, self.chunks, self.error = bytearray(), [], None
+        self._stop = threading.Event()
+        self.t0 = time.monotonic()
+        self.thread = threading.Thread(target=self._run, daemon=True)
+        self.thread.start()
+
+    def _run(self):
+        while not self._stop.is_set():
+            try:
+                b = self.sock.recv(65536)
+            except socket.timeout:
+                continue
+            except OSError as ex:
+                self.error = f"{type(ex).__name__}: {ex}"
+                return
+            if not b:
+                self.error = "ICL closed the binary channel"
+                return
+            self.chunks.append((round(time.monotonic() - self.t0, 3), len(b)))
+            self.data += b
+
+    def close(self, linger_s: float = 1.0):
+        time.sleep(linger_s)                      # the last packets after "Stopped"
+        self._stop.set()
+        self.thread.join(timeout=2)
+        try:
+            self.sock.close()
+        except OSError:
+            pass
+
+
+def _ezspec_running() -> list[str]:
+    from . import discovery
+    return [p["name"] for p in discovery.processes(ports=False)
+            if (p.get("name") or "").lower() in icl.EZSPEC_PROGRAMS]
+
+
+def acquire(person_present: bool, start: float, end: float, step: float, integration_s: float, bandpass: float,
+            folder: Path, timeout_s: float = 300.0, poll_s: float = 0.5, host: str = "127.0.0.1",
+            port: int | None = None, binary_port: int = icl.BINARY_PORT, ezspec_running=None) -> dict:
+    """One sample phase, run and recorded (the module's docstring). `folder` gets packets.bin and result.json."""
+    from . import acq
+    if not person_present:
+        return {"ok": False, "errors": ["an acquisition moves the Duetta and opens its shutters: give --yes only with "
+                                        "a person at the Duetta, the sample in place and the lid closed"]}
+    running = _ezspec_running() if ezspec_running is None else ezspec_running
+    if running:
+        return {"ok": False, "errors": [f"EzSpec is open ({', '.join(running)}): ICL's binary channel has one "
+                                        "client, so duettat acquires only with ICL run alone (EzSpec closed)"]}
+    sets = acq.absorbance_sets(start, end, step, integration_s, bandpass, 0)
+    load = ["inst_acqReset", *[acq.command(s) for s in sets], "inst_checkAcq"]
+    out = {"ok": True, "range_nm": [start, end], "step_nm": step, "integration_s": integration_s,
+           "band_pass_nm": bandpass, "sets": [acq.ezspec_lines(s) for s in sets], "replies": [], "states": [],
+           "sent": []}
+    folder.mkdir(parents=True, exist_ok=True)
+    reader, t0 = None, time.monotonic()
+
+    last = {"state": None}
+
+    def log_state(state):
+        if state != last["state"]:
+            out["states"].append({"s": round(time.monotonic() - t0, 2), "state": state})
+            last["state"] = state
+            print(f"{time.monotonic() - t0:7.1f} s  ICL: {state}", file=sys.stderr, flush=True)   # Ctrl+C stops
+
+    try:
+        with icl.Client(host, port or icl.PORT, timeout_s=10.0) as c:
+            before = c.ask("inst_getInstState").value
+            out["state_before"] = before
+            if before != "Idle":
+                return _done(out, folder, None, False, [f"ICL's state is {before!r}, not 'Idle': nothing sent "
+                                                        "(initialize first: duettat icl-init --yes)"])
+            for cmd in load:
+                r = c.ask(cmd)
+                out["replies"].append({"command": cmd, **r.said()})
+                if not r.ok:
+                    return _done(out, folder, None, False, [f"{cmd.split()[0]} refused: nothing started"])
+            reader = _Reader(host, binary_port)
+            t0 = time.monotonic()
+            reader.t0 = t0
+            stage = "start"
+            r = c.ask("inst_acqStart")
+            out["sent"].append({"s": 0.0, "command": "inst_acqStart", **r.said()})
+            if not r.ok:
+                raise RuntimeError("inst_acqStart refused")
+            seen_running = False
+            continues = 0
+            while True:
+                state = c.ask("inst_getInstState").value
+                log_state(state)
+                low = (state or "").lower()
+                if "running" in low or "busy" in low:
+                    seen_running = True
+                if "prepped" in low or "stopped" in low:
+                    if continues >= 3:
+                        raise RuntimeError(f"still {state!r} after {continues} inst_acqContinue")
+                    r = c.ask("inst_acqContinue")
+                    continues += 1
+                    out["sent"].append({"s": round(time.monotonic() - t0, 2), "command": "inst_acqContinue",
+                                        "in_state": state, **r.said()})
+                    if not r.ok:
+                        raise RuntimeError(f"inst_acqContinue refused in {state!r}")
+                    time.sleep(poll_s)
+                    continue
+                if state == "Idle" and (seen_running or continues):
+                    stage = "done"
+                    break
+                if time.monotonic() - t0 > timeout_s:
+                    raise TimeoutError(f"still {state!r} after {timeout_s:g} s")
+                time.sleep(poll_s)
+            out["stage"] = stage
+            return _done(out, folder, reader, True, [])
+    except (KeyboardInterrupt, Exception) as ex:  # noqa: BLE001  (stop the Duetta whatever went wrong)
+        why = "stopped by Ctrl+C" if isinstance(ex, KeyboardInterrupt) else f"{type(ex).__name__}: {ex}"
+        out["stopped"] = _stop(host, port)
+        return _done(out, folder, reader, False, [why])
+
+
+def _stop(host, port) -> dict:
+    try:
+        with icl.Client(host, port or icl.PORT, timeout_s=10.0) as c:
+            r = c.ask("inst_acqStop")
+            return {"command": "inst_acqStop", **r.said(), "state_after": c.ask("inst_getInstState").value}
+    except icl.IclError as ex:
+        return {"command": "inst_acqStop", "ok": False, "errors": [str(ex)]}
+
+
+def _done(out: dict, folder: Path, reader, ok: bool, errors: list[str]) -> dict:
+    out["ok"] = ok and out.get("ok", True)
+    if errors:
+        out.setdefault("errors", []).extend(errors)
+    if reader is not None:
+        reader.close()
+        (folder / "packets.bin").write_bytes(bytes(reader.data))
+        out["binary"] = {"bytes": len(reader.data), "chunks": len(reader.chunks), "error": reader.error,
+                         "first_chunks": reader.chunks[:20], "file": str(folder / "packets.bin")}
+        parsed = parse(bytes(reader.data))
+        out["binary"]["packets"] = len(parsed["packets"])
+        out["binary"]["kinds"] = sorted({(p["kind"], p["element_type"]) for p in parsed["packets"]})
+        out["binary"]["stopped_at"] = parsed.get("stopped_at")
+        (folder / "packets.json").write_text(json.dumps(parsed, indent=1))
+    (folder / "result.json").write_text(json.dumps(out, indent=1))
+    out["folder"] = str(folder)
+    return out
