@@ -117,6 +117,73 @@ Known since the third probe (below): CR LF works, ICL's hello and answers, a sec
 what ICL answers with the instrument initialized, ICL's parameter list (`get help`), whether ICL stops when EzSpec
 closes, the binary channel's packet format (25001), whether EzSpec notices another client's commands.
 
+### EzSpec's own runs, read (2026-12-15, evening; copies on Nicola's Mac, `~/Desktop/instruments/duetta`)
+
+Two run folders from this PC (an absorbance spectrum, 2026-03-02; a Capture Value, 2026-10-29) and EzSpec's 15
+error archives (Oct-Nov 2026). Nothing of them is in this repository: only what they taught.
+
+**A run's folder**: EzSpec makes one per run, `<sample>_<type>_<YYYY-MM-DDThh-mm-ss>` (types: `AbsTSpec`, `CVSP`...),
+by default in the user's Documents. It holds `EzSpec.log` (EzSpec's log of the run, with ICL's lines copied in),
+`icl_log.txt`, `<name>.ezspec_method`, `<name>.ezspec_data` (the result), `<name>-<time>.ezspec_raw`,
+`Signals.ezspec_data` (every detector's signal and the correction factors), `corrections.ezspec_data` (the
+instrument's, copied from `C:\ProgramData\HORIBA Scientific\EzSpec\instrument\`), and for a run with a blank
+`blank.ezspec_data`, `blankCorrected.ezspec_data`. Errors: `Documents\EzSpecErrorInfo\EzSpec_ErrorLog_<time>.zip`,
+each EzSpec's whole session log. **No log holds EzSpec's commands to ICL** (no `PC ->` lines): tomorrow's
+`log_commands` is still needed for the command lines themselves.
+
+**An acquisition, as EzSpec sets it up** (`EzSpec.log`): one or more *method indexes* (phases), each a list of *sets*,
+each set a list of `ACQ_PID_<name>(<hex id>),<value>` pairs (what `inst_appendAcqSet` carries: ibl.dll builds it
+from `%1,%2,` pairs). The ids seen: `METHOD_INDEX` 0x0, `EXC_MONO` 0x1 (nm), `EXC_SLIT` 0x2 (nm), `EMI_SLIT_1` 0x3,
+`EXC_POL` 0x5, `EMI_POL_1` 0x6, `EMI_FW_1` 0x9, `EXC_SHUTTER` 0xb, `EMI_SHUTTER_1` 0xc (Open/Closed), `SCAN_COUNT`
+0xf, `TIME_STEP` 0x10, `WL_STEP` 0x11 (nm), `INTG_TIME` 0x12 (µs), `ORDERSORT_ZONE` 0x13, `COL_CCD` 0x80,
+`COL_REF` 0x81, `COL_TRANS` 0x82, `COL_AUX` 0x83, `COL_TEMP` 0x84, `COL_PROBE` 0x85, `COL_SETPOINT` 0x86,
+`ENABLE_TRIGIN` 0x87, `TEMP_TYPE` 0x89, `CCD_BINSIZE` 0x96, `CCD_BIN2WAVE` 0x97, `CCD_INTG_TIME` 0x98 (µs),
+`CCD_TRIG_MODE` 0x99, `ACQ_STARTMODE` 0x9a, `ACQ_AVG_MODE` 0x9b, `ACQ_AVG_COUNT` 0x9c, `REPEAT_TIME` 0x9d,
+`REPEAT_COUNT` 0x9e, `INTERVAL_TIME` 0x9f, `STIRRER_ON` 0xa1, `SHUTTER_MODE` 0xa3 (Auto/Manual), `AUX_MODE` 0xa4,
+`ENABLE_EVENTS` 0xa7. A set's later sets give only what changes. ICL turns them into motor positions
+(`UID_MOTOR_*`, 1-based positions in the configuration's lists below): a 5 nm excitation band pass is slit
+position 4 (of 1, 2, 3, 5, 10, 20); **the emission band pass of 5 nm went to `UID_MOTOR_EM_SLIT` 3: not yet
+understood**.
+
+- **Absorbance spectrum** (`ui.Absorbance_Spectra`, 300-800 nm, 2 nm, 50 ms, 5 nm): three phases, the blank, a dark
+  (excitation monochromator at 180 nm, emission shutter Closed, shutter mode Manual, one point) and the sample;
+  each scans **downward from 800 nm** in three sets split at the order-sorting crossovers (`inst_osXovers` 700,
+  440): 800-700 nm in zone 0 with the excitation filter wheel at 3 (525LP), 698-440 in zone 1 at 2 (410LP), 438-300
+  in zone 2 at 5 (Open); detectors Ref and Trans (no CCD), no averaging. 251 points a phase, 72 s in all.
+- **Capture Value** (`ui.Capture_Value_Single_Point`, excitation 470 nm, emission 607 nm, 5/5 nm, 1 s, 4
+  accumulations): two phases, the sample (CCD, Ref, Trans; 410LP; shutter Auto) and the dark as above; the CCD
+  (2048 pixels) snapped 4 times, 1 s each, 42.5 ms readout; the board's acquisition state in hex flags
+  (0x50080, 0x60080, 0x40080, 0x20080, 0) and ICL's states Idle, Prepping, Prepped, LMB_Running, Stopped; 17 s in
+  all. The result: one point, `Intensity [Counts/µA]` (the CCD's counts over the reference detector's current),
+  37095.6, at the CCD pixel nearest 607 nm (607.048 nm read back), corrected (`dbl.Corrected` true).
+
+**The result file is a read-back record**: each trace carries the settings as measured (`acq.AcqExcFilter` "410LP",
+`acq.AcqEmiWavelength` 607.048, shutters, polarizers, the phase), the method (`ui.*`, `ibl.*`) and
+**`acq.HardwareConfig`, the instrument's configuration** (likely what `inst_configuration` answers, to check):
+
+| Part | What it says (2026-10-29) |
+|---|---|
+| `instrument` | uid 34, `acqStatus` Idle, `lastHdwInitResult` Success |
+| `ex_monochromator` | limits -500 to 1600, resolution 0.1, a grating |
+| `em_monochormator_1` (sic) | 222.602-1120.83 nm (the CCD's range), no grating to move |
+| `ex_polarizer` | Open, Open, ND 0.5, ND 1, Open (the ND filters are here) |
+| `em_polarizer_1` | Open, Open, Open, Closed, Open |
+| `ex_filterwheel` | Closed, 410LP, 525LP, Closed, Open |
+| `em_filterwheel_1` | Open, 15mm Aperture, Open, Open, Open |
+| `ex_bandwidth`, `em_bandwidth_1` | 1, 2, 3, 5, 10, 20 (nm) |
+| `ex_shutter`, `em_shutter_1` | open and close 2000 ms each |
+| `ex_lamp` | 219.7 h on, max 10000 h, 89 starts |
+| `lmb` | firmware 2.78 (Jan 11 2022), FPGA A.015, board revision D |
+| `sample_plate` | the standard holder ("-SS"), type 1 |
+| `ccd` | "Elite Ver 3.005.4" firmware; wavelength coefficients 1120.83, -0.328743, -5.87034e-05, 2.41194e-09, 0 (pixel 0 to 2047: 1120.8 to 222.6 nm, the range above) |
+
+**What goes wrong on this PC** (the error archives): the board's USB lost (`LMB USB Open error: -201`, `Error LMB Lost
+Connection`: the Duetta switched off or unplugged while EzSpec ran), ICL then in state `Idle_w_Error`; the
+accessory's controller not found (`QNW No Controller Found`, read timeouts on a COM port: it is a serial device; the
+standard holder has none); EzSpec unable to reach ICL at its start (refused, timeout); `lmb_lampGetOnTime` (a query
+EzSpec sends) answering `LMB not open!`. duettat must say each in ICL's words, and treat `Idle_w_Error` as
+"not ready".
+
 ### The candidates, in GUIDE.md section 3's order
 
 1. **EzSpec's ICL over TCP (an API).** The best fit: typed commands, errors in words, every state readable. Two ways:
