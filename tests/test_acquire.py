@@ -113,3 +113,15 @@ def test_a_refused_start_stops_the_duetta(tmp_path):
         f.close()
         b.close()
     assert not r["ok"] and r["stopped"]["command"] == "inst_acqStop" and "inst_acqStop" in f.seen
+
+
+def test_points_from_r8s_packets():
+    # R8's first point (2026-12-16 17:31): the settings, then the readings (EzSpec's Ref 0.24463, Abs 0.27455 at 800 nm)
+    settings = b"0,0,2,800,5,Open,6,Open,8,525LP,9,Open,11,5,14,Open,12,1,15,Open,26,0"
+    reading = bytes.fromhex("0000d6497b3e3c438a3e00cc4cbd00000000")
+    head = lambda sub, n: struct.pack("<HHHHIII", 0xAA55, 1, 1, 0, n, 0x670000 | sub, 0xFFFF0000)  # noqa: E731
+    data = head(4, len(settings)) + settings + head(3, len(reading)) + reading
+    (p,) = acquire.points(data)
+    assert (p["point"], p["nm"], round(p["ref_ua"], 4), round(p["abs_ua"], 4), round(p["aux"], 3), p["ms"]) == (
+        0, 800.0, 0.2454, 0.27, -0.05, 0)
+    assert p["settings"]["8"] == "525LP"

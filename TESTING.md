@@ -184,3 +184,14 @@ shutters set to Auto, one `lmb::acqStart` ending with "Reference Channel Value: 
 Then `duettat instrument` (17:05), through the ICL duettat started and initialized: reachable, ready, Idle, every
 value as C1's (Lamp On, 350 nm, the wheels Open, band passes 5 and 1 nm, shutters Closed, Standard Single Cuvette
 Holder, lid and lamp door Closed, detectors 0 µA, CCD 5.07 °C). **R7 passed.**
+
+**R8 passed: duettat's first acquisition** (2026.12.16.15, 17:30-17:31; ICL alone, initialized by `icl-init` in
+21.4 s; a cuvette of water, the lid closed): `duettat icl-acquire --yes`, 300-800 nm, 2 nm, 0.05 s, 5 nm. The sets
+loaded (28, 8, 8 parameters; `inst_checkAcq` 4779 ms, 251 points); ICL Prepping 0.1 s, Prepped 2.1 s (continue),
+LMB_Running 2.7 s, Stopped 33.7 s (continue), Idle 34.2 s: the scan 31 s, as EzSpec's sample phase (10:47:54-
+10:48:25). The binary channel: 61,413 bytes, 897 packets, all read (none left over), every one of element type 1.
+What they are (`acquire.points`): kind 3, 389 of ICL's log lines; kind 2, its 5 state changes; kind 1, the data:
+1 template, 251 points' settings as text (`0,<point>,2,<nm>,...`) and 251 readings of 18 bytes (point, reference
+detector, absorbance detector, aux -0.05, ms from the start: 0 to 27,534). Against EzSpec's own run of the same
+sample (`Signals.ezspec_data`, Ph.=Sample, 10:47): the reference detector 0.9995 of EzSpec's (median; 0.993 to
+1.007), the absorbance detector 0.993 (0.980 to 1.040). **duettat reads the Duetta's data as EzSpec does.**

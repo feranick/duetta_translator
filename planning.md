@@ -216,6 +216,14 @@ known). Measuring therefore points to option 2: duettat as ICL's only client, Ez
 3. duettat's first absorbance acquisition, as EzSpec's (R3's sets): the packets on 25001 recorded raw, then read
    (their kinds, the element types, the fields at 6 and 12-19, the metadata), against EzSpec's own data for the
    same sample.
+   **Done** (R8, 2026-12-16 17:31): `duettat icl-acquire --yes`. ICL ran it as EzSpec's (`inst_acqStart`, continue at
+   Prepped, continue at Stopped; 31 s of scan). Every packet's element type is 1 (bytes); kind 3 = ICL's log lines,
+   kind 2 = its state changes ("old,new"), kind 1 = the data, its sub-kind in bytes 12-13 (bytes 14-19 hold leftovers,
+   not set): 5 a template, 4 a point's settings as text (`0,<point>,2,<nm>,5,..,8,<Ex. FW1>,..,11,<Ex. band pass>,..`;
+   the ids are ICL's: 2 the monochromator), 3 a point's readings, 18 bytes: u16 point, float32 reference detector,
+   float32 absorbance detector, float32 aux (-0.05: none), u32 ms from the start. Against EzSpec's own Ref and Abs
+   traces for the same sample: within 1 % (reference) and 2-4 % (absorbance). EzSpec's traces are those detector
+   values (its "Signals"); its absorbance comes from them, the dark and the blank (to work out from its files).
 
 ### EzSpec's own runs, read (2026-12-15, evening; copies on Nicola's Mac, `~/Desktop/instruments/duetta`)
 

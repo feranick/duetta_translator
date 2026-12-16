@@ -53,6 +53,47 @@ def parse(data: bytes) -> dict:
     return {"packets": out, "stopped_at": None if i == len(data) else i, "bytes": len(data)}
 
 
+# What R8 showed (2026-12-16 17:31; planning.md "The data path"): every packet's element type is 1 (bytes). Kind 3:
+# ICL's log lines; kind 2: ICL's state changes ("old,new"); kind 1: the data, its sub-kind in bytes 12-13 (14-19
+# are not set: other bytes come there): 5 the point template, 4 a point's settings as text
+# ("0,<point>,2,<nm>,5,...,8,<Ex. filter wheel 1>,...,11,<Ex. band pass>,..."), 3 a point's readings, 18 bytes:
+# u16 point, float32 the reference detector, float32 the absorbance detector, float32 aux, u32 ms from the start.
+# The detectors' values equal EzSpec's "Ref" and "Abs" traces for the same sample to within 1-4 % (TESTING.md R8).
+POINT = struct.Struct("<HfffI")
+
+
+def points(data: bytes) -> list[dict]:
+    """The readings in a recorded stream, one per point, with its settings: nm (the monochromator's position, ICL's
+    id 2), ref_ua, abs_ua, aux, ms (from the run's start), and the point's settings as ICL sent them (`settings`)."""
+    readings, settings, i = {}, {}, 0
+    while i + HEADER <= len(data):
+        magic, kind, etype, _f6, count, f12, _f16 = struct.unpack_from("<HHHHIII", data, i)
+        size = SIZE.get(etype)
+        if magic != MAGIC or size is None:
+            break
+        payload = data[i + HEADER:i + HEADER + count * size]
+        i += HEADER + count * size
+        if kind != 1:
+            continue
+        sub = f12 & 0xFFFF
+        if sub == 3 and len(payload) == POINT.size:
+            n, ref, ab, aux, ms = POINT.unpack(payload)
+            readings[n] = {"ref_ua": ref, "abs_ua": ab, "aux": aux, "ms": ms}
+        elif sub == 4:
+            f = payload.decode("latin-1").rstrip("\x00").split(",")
+            if len(f) > 2 and f[1].isdigit():
+                settings[int(f[1])] = dict(zip(f[2::2], f[3::2]))
+    out = []
+    for n in sorted(readings):
+        st = settings.get(n, {})
+        try:
+            nm = float(st.get("2"))
+        except (TypeError, ValueError):
+            nm = None
+        out.append({"point": n, "nm": nm, **readings[n], "settings": st})
+    return out
+
+
 class _Reader:
     """ICL's binary channel, read into memory as it comes (a thread), with the time of each chunk."""
 
@@ -200,6 +241,12 @@ def _done(out: dict, folder: Path, reader, ok: bool, errors: list[str]) -> dict:
         out["binary"]["kinds"] = sorted({(p["kind"], p["element_type"]) for p in parsed["packets"]})
         out["binary"]["stopped_at"] = parsed.get("stopped_at")
         (folder / "packets.json").write_text(json.dumps(parsed, indent=1))
+        pts = points(bytes(reader.data))
+        out["binary"]["points"] = len(pts)
+        if pts:
+            lines = ["point,nm,ref_ua,abs_ua,aux,ms"] + [f"{p['point']},{p['nm']},{p['ref_ua']:.6g},{p['abs_ua']:.6g},"
+                                                          f"{p['aux']:.6g},{p['ms']}" for p in pts]
+            (folder / "points.csv").write_text("\n".join(lines) + "\n")
     (folder / "result.json").write_text(json.dumps(out, indent=1))
     out["folder"] = str(folder)
     return out
