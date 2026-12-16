@@ -125,3 +125,31 @@ words), nothing held or queued, the 11:57 request named; no way around suggested
 initialization: reachable, not ready, "Initializing", the why "ICL's state is 'Initializing': EzSpec is initializing
 the Duetta; wait for 'Idle'"; the seventh: Idle and ready, every value as C1's (the CCD 5.08 °C). No error from ICL
 while initializing (inst_status is not asked then: it refuses with -127).
+
+**C3 with labt's reporting note** (2026.12.16.8, labt 2026.12.16.1; 16:18, a new chat): every value under EzSpec's
+names and units (a table: Acq status, Lamp, Lamp door, Lid, Sample tray, Excitation wavelength 350.0 nm, band passes
+5.0 and 1.0 nm, Ex and Em filter wheels 1 / 2 Open, shutters Closed, Ref and Abs detector 0.0 µA, CCD 5.09 °C), the
+11:57 request named; **no link between values, no "as expected", no cause, no EzSpec step**. The first of four
+C3 runs without the clause: the note in the answer did what the instructions (.4) and the tool's description (.5)
+did not.
+
+**C6 passed** (2026.12.16.8, 16:19; run from the chat, `run_studies {"diag": {"kind": "diagnostics"}}`, request
+20261216_161905_771_30b8): finished in 0.7 s. The reading, ICL's parts (`icl_parts`), the configuration (excitation
+monochromator -500 to 1600, resolution 0.1; emission 222.602 to 1120.83; position lists Ex wheel 1
+Closed,410LP,525LP,Closed,Open, Ex wheel 2 Open,Open,ND 0.5,ND 1,Open, Em wheel 1 Open,15mm Aperture,Open,Open,Open,
+Em wheel 2 Open,Open,Open,Closed,Open, band passes 1,2,3,5,10,20; shutters 2000 ms; lamp 237.9 h of 10000, 104
+starts (235.9 and 103 on 2026-12-15); LMB firmware 2.78 (Jan 11 2022), FPGA A.015, board D, s/n g2127485; CCD s/n
+808, Elite Ver 3.005.4, coefficients 1120.83,-0.328743,-5.87034e-05,2.41194e-09,0), ICL "1.0.0.0 - Built Apr 21
+2023-13:54:32", crossovers [700, 440] nm, the error log empty, no dialogs. The answer carried the reporting note.
+
+`duettat connect` (2026.12.16.8, labt 2026.12.16.1; 16:20, at the PC, no flags): the entry ends in `"duettat-mcp"`,
+as the installer's connect.txt, and its check from the other computer is `ssh ... 'duettat instrument'` (labt's
+`winsetup.installed_on_path`).
+
+**C7 passed** (2026.12.16.8, labt 2026.12.16.1; 16:21, Start > duettat > duettat session, EzSpec open): "the
+Duetta: reachable", ICL Idle, Lamp On, Sample lid Closed, Sample Tray Standard Single Cuvette Holder (type 1),
+Excitation wavelength 350 nm, CCD 5.09 °C; the lid opened: "Sample lid: Open" within 15 s (16:21:18 to 16:21:33);
+no request running, STOP and the go-ahead greyed. Its first row, labt's "Bridge: idle; 0 answered since 16:21", is
+the session's host: duettat's own requests reach ICL directly (R4), so it stays at 0.
+
+**Phase 2 passed** (C1-C7, 2026-12-16).

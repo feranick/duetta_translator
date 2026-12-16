@@ -324,11 +324,11 @@ automation; dsxt is also the reference for using labt). One chat per translator:
 - [x] 3. Project generated; `.copier-answers.yml` committed
 - [x] 4. The tests pass; the examples run from the command line and from a chat, on the simulator (the chat: an MCP client over stdio; the Claude app's entry at step 6)
 - [x] 5. First push; the tests workflow green on Linux and Windows (2026.12.15.1 on; Nicola)
-- [ ] 6. First tag: the release workflow's installer job green; the setup installed on the instrument PC; a chat runs the examples over SSH on the simulator, with the go-ahead answered in the chat; `admin init` and the profile reviewed (so far: the installer job green, the setup installed and used at the PC; still to do: the chat over SSH, `admin init`, the profile reviewed)
-- [ ] 7. The session window open in the instrument software's session (from SSH too); `<tool> bridge ping` answers
-- [ ] 8. The instrument's documents in the repository; `planning.md` section 1; probes run at the instrument
+- [ ] 6. First tag: the release workflow's installer job green; the setup installed on the instrument PC; a chat runs the examples over SSH on the simulator, with the go-ahead answered in the chat; `admin init` and the profile reviewed (so far: the installer job green, the setup installed and used at the PC, the profile reviewed, the chat over SSH on the Duetta itself (TESTING.md C3, no go-ahead kind yet); still to do: `admin init`)
+- [ ] 7. The session window open in the instrument software's session (from SSH too); `<tool> bridge ping` answers (so far: the window at the PC, TESTING.md C7; still to do: from SSH, `bridge ping`)
+- [x] 8. The instrument's documents in the repository; `planning.md` section 1; probes run at the instrument (HORIBA's software and EzSpec's runs kept on Nicola's Mac, not in this public repository: what was learnt from them is in `planning.md`)
 - [ ] 9. Every `TEMPLATE:` place done; a test per kind and per limit; the client's tool list current
-- [ ] 10. A read-only version first; phases 1-5 passed at the instrument (reading, the chat on reading, settings, motion, the facility), each recorded, each finding a simulator behaviour with its test
+- [ ] 10. A read-only version first; phases 1-5 passed at the instrument (reading, the chat on reading, settings, motion, the facility), each recorded, each finding a simulator behaviour with its test (so far: the read-only version 2026.12.16.2; phase 1 (R1-R5) and phase 2 (C1-C7) passed, TESTING.md)
 - [ ] 11. `<tool> admin init` on the instrument PC; a session paired from a user's computer
 - [ ] 12. A release for users; `labt-client-<tool>` on it
 
