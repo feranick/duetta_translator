@@ -211,7 +211,8 @@ known). Measuring therefore points to option 2: duettat as ICL's only client, Ez
 1. icl.exe started alone (EzSpec closed): does it run, answer on 25000, and see the Duetta (`inst_isConnected`,
    `inst_getHdwInitState`)? Nothing moves. **Yes** (R6, 2026-12-16 16:56): it answers, sees the Duetta (connected 1), not
    initialized (0, state "Unknown"). EzSpec's EZ is ICL's `inst_initialize` (EzSpec's ICL log: hle_initialize, about 21 s).
-2. `inst_initialize`: the Duetta's initialization, as EzSpec's EZ does (motors home: a person there).
+2. `inst_initialize`: the Duetta's initialization, as EzSpec's EZ does (motors home: a person there). **Done** (R7, 2026-12-16
+   17:05: `duettat icl-init --yes`, Idle in 21.3 s, init state 2; the reading then as C1's).
 3. duettat's first absorbance acquisition, as EzSpec's (R3's sets): the packets on 25001 recorded raw, then read
    (their kinds, the element types, the fields at 6 and 12-19, the metadata), against EzSpec's own data for the
    same sample.

@@ -207,14 +207,14 @@ def test_init_only_when_not_initialized():
 
 def test_init_follows_the_state_to_idle():
     # R6 (2026-12-16): ICL alone answered "Unknown" and init state 0
-    f = FakeIcl({**OFFLINE, "inst_getHdwInitState": [b"\r\n0\r\n0\r\n", b"\r\n1\r\n0\r\n"],
+    f = FakeIcl({**OFFLINE, "inst_getHdwInitState": [b"\r\n0\r\n0\r\n", b"\r\n2\r\n0\r\n"],
                  "inst_initialize": b"\r\n0\r\n",
                  "inst_getInstState": [_state("Unknown"), _state("Initializing"), _state("Initializing"),
                                        _state("Idle")]})
     try:
         out = icl.initialize(True, poll_s=0.01, port=f.port, ezspec_running=[])
         assert out["ok"] and [x["state"] for x in out["states"]] == ["Initializing", "Idle"]
-        assert (out["init_state_before"], out["init_state_after"]) == ("0", "1")
+        assert (out["init_state_before"], out["init_state_after"]) == ("0", "2")    # 2 after a successful init (R7)
         assert f.seen.count("inst_initialize") == 1
     finally:
         f.close()

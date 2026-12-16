@@ -168,3 +168,18 @@ session in this account's desktop session (Running for WIN\ferralis)"; `duettat 
 Scientific\EzSpec with that folder as its working directory): ICL answered on 127.0.0.1:25000 with its usual hello;
 `inst_isConnected` 1 (it sees the Duetta), `inst_getHdwInitState` 0 (not initialized), `inst_getInstState` "Unknown",
 `get node_version` "1.0.0.0 - Built Apr 21 2023-13:54:32". **ICL runs without EzSpec**: option 2 is possible.
+
+**R7: the Duetta initialized without EzSpec** (2026.12.16.13, 17:05; ICL started alone, EzSpec closed, Nicola at
+the Duetta): `duettat icl-init --yes`: state before "Unknown", init state 0; `inst_initialize` answered 0; ICL
+"Initializing" at 0.0 s, "Idle" at 21.3 s (EzSpec's EZ, 10:36:32-10:36:53: 21 s); the init state after: **2**
+(not 1: ICL's value after a successful initialization; inst_status says lastHdwInitResult "Success").
+ICL's own window (its console, when started alone) during R7, 17:04:04-17:04:25: `_instUninitialize` first, then the
+board opened (firmware 2.78, FPGA A.015, board D), the CCD found ("Compact CCD FL", SN 808: gains High Light, Best
+Dynamic, High Sens., Ultimate Sens.; speeds 100 kHz D 1, 100 kHz D Ultra 1, 500 kHz Wrap 1; readout 42491), the
+QNW temperature controller looked for on COM1 and COM3 and not found ("[E];-406;Error QNW No Controller Found",
+then "no matching tray": the Standard Single Cuvette Holder needs none), the tray found (STANDARD, 1), the
+shutters set to Auto, one `lmb::acqStart` ending with "Reference Channel Value: 0.867181", then Idle, then
+"Disconnecting from host ::ffff:127.0.0.1" (duettat's connection closing).
+Then `duettat instrument` (17:05), through the ICL duettat started and initialized: reachable, ready, Idle, every
+value as C1's (Lamp On, 350 nm, the wheels Open, band passes 5 and 1 nm, shutters Closed, Standard Single Cuvette
+Holder, lid and lamp door Closed, detectors 0 µA, CCD 5.07 °C). **R7 passed.**
