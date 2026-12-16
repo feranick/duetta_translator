@@ -435,6 +435,10 @@ and the go-ahead between them.
   stopping (R9), and lived on after a client that closed after Idle (R10). So the session window holds the binary
   channel for ICL's whole life (one long-lived client, closed only after Idle or with ICL), not each measurement.
   And ICL runs without a visible console: text selected in its console window (QuickEdit) froze it (17:56).
+- **ICL does not guard the lid** (R11: a whole scan with the lid open, room light +0.6 % on the absorbance
+  detector, +1.5 % on the reference): duettat refuses with the lid open and stops (`inst_acqStop`) if it opens.
+- **EzSpec ends any running ICL** and starts its own (R12): the session window never starts ICL while EzSpec runs,
+  and a request whose ICL vanishes says so (EzSpec opened) instead of retrying.
 
 To build, in order: the session window's ICL (start, watch, stop with it); the kinds `blank` and `absorbance`
 (`acquire`'s run, for each phase: the sets, `inst_acqStart`, continue at Prepped and Stopped; STOP = `inst_acqStop`;

@@ -39,6 +39,8 @@ L0 with 2026.12.15.5 (2026-12-15): `put log_commands 1` answered "Error: Unknown
 | R8 | After R7 (ICL alone, initialized, Idle), Nicola at the Duetta, a cuvette of water in the holder, the lid closed: `duettat icl-acquire --yes` (300-800 nm, 2 nm, 0.05 s, 5 nm: this morning's sample phase); send the folder it names (result.json, packets.json, packets.bin); then `Stop-Process -Name icl` | ICL Prepping, Prepped, running, Stopped, Idle (about a minute, as EzSpec's sample phase: 10:47:54-10:48:25); packets on the binary channel, their kinds and sizes in packets.json | yes: the Duetta moves, its shutters open |
 | R9 | After R7, a run started with `duettat icl-acquire --yes`: one Ctrl+C about 10 s into LMB_Running, then wait | duettat sends `inst_acqStop`, ICL stops (LMB_Stopping, Idle), the result written; ICL still runs | yes |
 | R10 | Then a whole run as R8, then the lid opened 10 s and closed, then `duettat icl inst_getInstState` | the run as R8's (its points against R8's); ICL alive after the lid's events | yes |
+| R11 | The lid open, a whole run as R8 (`icl-acquire --yes`) | does ICL refuse, or scan with the lid open? the readings against R8's | yes |
+| R12 | duettat's ICL running and initialized, the lid closed: open EzSpec, click EZ; then `duettat probe` | what EzSpec does with an ICL it did not start | no |
 
 **R3 (10:47-10:59)**: EzSpec's absorbance run (Sample A, water) with `log_commands` 1: no command lines anywhere
 (planning.md section 1, "The command stream"); ICL's session logs found in `C:\ProgramData\HORIBA
@@ -211,3 +213,17 @@ a console program at its next line of output); cleared, ICL answered again.
 2.7 s, Stopped 33.7 s, Idle 34.3 s; 850 packets, 251 points), duettat closing the binary channel after Idle; then the
 lid opened for 10 s and closed; then ICL answered (`icl-init`: "Idle", init state 2, nothing sent). **ICL outlives a
 binary client that closes after Idle**; what ended it in R9 is a client vanishing while ICL was stopping.
+R10's readings against R8's (the same cuvette of water, 26 min later): the reference detector 1.0002 of R8's (median;
+0.9968 to 1.0038), the absorbance detector 1.0001 (0.9965 to 1.0058): **repeatable to well under 1 %.**
+
+**R11 (2026.12.16.17, 18:01): ICL scans with the lid open.** The run as R8's (Stopped 33.7 s, Idle 34.3 s, 251
+points), no refusal, no warning. Against R8's: the reference detector 1.015 (median; 1.006 to 1.049), the absorbance
+detector 1.006 (1.000 to 1.032), i.e. +0.003 µA on the absorbance detector, more on the reference: room light. So
+duettat guards the lid itself: no measurement with the lid open (`inst_status`'s `sample_lid`), and `inst_acqStop`
+if it opens during a scan.
+
+**R12 (2026.12.16.17, 18:03-18:04): EzSpec ends a running ICL and starts its own.** With duettat's ICL running and
+initialized, EzSpec's EZ closed that ICL's window and went on to initialize the Duetta through its own ICL;
+`duettat probe` then read it as usual (Idle, ready, every value as C1's; the lamp 239.6 h). So EzSpec opened during a
+duettat measurement would end it: the session window watches for EzSpec, never starts ICL while EzSpec runs, and a
+request whose ICL vanishes ends with that said (ICL's connection lost; EzSpec open), not a retry.
