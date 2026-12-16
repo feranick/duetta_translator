@@ -18,10 +18,10 @@ def lasting(seconds: float) -> dict:
 
 QUICK = lasting(0.1)                    # ends at once; its kind is among studies.DEFAULT_KINDS
 
-# A study that needs the go-ahead, and what it sets: none in this read-only version (duettat sets nothing yet): the
-# go-ahead's own tests skip, naming GO_AHEAD.
-GO_AHEAD = None
-GO_AHEAD_ASKS = None
+# A study that needs the go-ahead (a blank: the person puts the cuvette in), a part of its question, and what it sets
+# that the runner puts back: none (a measurement moves the monochromator and wheels; EzSpec leaves them so too).
+GO_AHEAD = {"kind": "blank", "start_nm": 300, "end_nm": 310, "label": "water"}
+GO_AHEAD_ASKS = "the blank (water)"
 SETS = None
 
 # Studies of its kinds refused, each with a part of what the refusal says (an unknown kind is tested anyway).

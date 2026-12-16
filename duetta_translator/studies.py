@@ -2,8 +2,9 @@
 
 A request is {name: study}; each study has a `kind`. This first version only reads (NEW_TRANSLATOR.md step 10:
 the installer, the session window, the facility and the chat tried on the Duetta with nothing able to change it):
-`reading` (the Duetta's state through ICL), `wait` (time between studies), and the admin's `diagnostics` (everything
-readable, never a facility user's). Kinds that set or measure come with their go-ahead after the reading phases.
+`reading` (the Duetta's state through ICL), `wait` (time between studies), the admin's `diagnostics` (everything
+readable, never a facility user's), and the measurements, each behind the go-ahead: `blank` and `absorbance`
+(spectra.py: EzSpec closed, ICL kept by the session window; one cuvette per request, since the go-ahead asks for it).
 """
 from __future__ import annotations
 
@@ -11,9 +12,10 @@ import math
 import re
 
 ADMIN_KINDS = ("diagnostics",)              # the instrument admin's only (read only): never a facility user's
-KINDS = ("reading", "wait") + ADMIN_KINDS
+MEASURE_KINDS = ("blank", "absorbance")      # the Duetta moves, its shutters open; one cuvette per request
+KINDS = ("reading", "wait") + MEASURE_KINDS + ADMIN_KINDS
 DEFAULT_KINDS = ("reading", "wait")         # what a facility user may run until an admin allows more
-GO_AHEAD_KINDS: tuple = ()                  # none yet: nothing in this version changes the Duetta
+GO_AHEAD_KINDS: tuple = MEASURE_KINDS       # a person puts the cuvette in, closes the lid, and allows it
 # What a chat gets of the results (labt's compact): lists over 30 items cut to 30 evenly spaced ones, unless named here
 # (tables: every row counts), by key ("table") or dotted path ("results.*.peaks"); CUT_IN_CHAT "series" cuts only
 # lists of numbers, of rows of numbers or of records of numbers, whatever their names (instront 2026.12.12).
@@ -42,6 +44,24 @@ FORMAT = {
                     "example": {"kind": "reading"}},
         "wait": {"seconds": "how long (0.1 to the profile's study_minutes_max); nothing is sent to the Duetta",
                  "example": {"kind": "wait", "seconds": 2}},
+        "blank": {"start_nm": "the range's low end, nm (250 to 1000)",
+                  "end_nm": "its high end, nm (above start_nm, up to 1000); scanned downward, as EzSpec",
+                  "step_nm": "nm between points (0.5 to 10; default 2)",
+                  "integration_s": "s per point (0.01 to 10; default 0.05)",
+                  "band_pass_nm": "the excitation band pass, nm: 1, 2, 3, 5, 10 or 20 (default 5)",
+                  "label": "what the blank is (optional; e.g. 'water')",
+                  "what": "measures the blank in the holder (and the dark) and keeps it for the absorbance studies "
+                          "after it: its own request, behind the go-ahead (the person puts the blank in and closes "
+                          "the lid). Its result: the blank's id, the readings' file",
+                  "example": {"kind": "blank", "start_nm": 300, "end_nm": 800, "label": "water"}},
+        "absorbance": {"blank": "the blank's id (optional: default the newest blank); its range, step, integration "
+                                "and band pass are used",
+                       "label": "what the sample is (optional)",
+                       "what": "measures the sample in the holder against the blank: A per nm (EzSpec's formula, "
+                               "each run less its own dark). Its own request, behind the go-ahead (the person puts "
+                               "the sample in and closes the lid). Its result: the spectrum, the file with every "
+                               "reading",
+                       "example": {"kind": "absorbance", "label": "Sample A"}},
         "diagnostics": {"what": "the admin's only, read only: the reading, ICL's own part names (icl_parts), the "
                                 "Duetta's configuration (lamp hours and starts, the wheels' position lists, the "
                                 "CCD's coefficients), ICL's version, the order-sorting crossovers (nm), ICL's error "
@@ -50,7 +70,9 @@ FORMAT = {
     },
     "conventions": ("A request is {name: study}; studies run in `order` (run_studies' list of the names), else in "
                     "the order the names arrive, which on the way from a chat may be sorted alphabetically (ftirt, "
-                    "2026-12-11): give order whenever it matters. Units: s, nm, µA, °C."),
+                    "2026-12-11): give order whenever it matters. Units: s, nm, µA, °C; absorbance A (no unit). Measuring needs "
+                    "EzSpec closed and the session window open at the PC (it keeps ICL); one blank or absorbance "
+                    "study per request (the go-ahead asks the person for that cuvette)."),
 }
 
 
@@ -86,6 +108,16 @@ def estimate_s(study: dict) -> float:
         return 1.0
     if k == "diagnostics":
         return 1.0
+    if k in MEASURE_KINDS:
+        try:
+            from . import spectra
+            p = spectra.params(study) if k == "blank" else None
+        except (TypeError, ValueError, KeyError):
+            p = None
+        if p is None:                               # an absorbance study takes its blank's range: about R8's
+            return 75.0
+        n = int(round((p["end_nm"] - p["start_nm"]) / p["step_nm"])) + 1
+        return 25.0 + 2 * (6.0 + n * (p["integration_s"] + 0.06))   # an initialization at most, scan + dark, twice
     return 0.0
 
 
@@ -105,11 +137,52 @@ def check(name: str, study, prof: dict) -> list[str]:
         elif s > lim["study_minutes_max"] * 60:
             errors.append(f"{name}: seconds {s:g} is over the longest study ({lim['study_minutes_max']:g} min): "
                           "split it")
-    keys = {"wait": {"kind", "seconds"}, "reading": {"kind"}, "diagnostics": {"kind"}}[k]
+    if k == "blank":
+        errors += _blank_errors(name, study, lim)
+    if k == "absorbance":
+        for key in ("blank", "label"):
+            if key in study and not isinstance(study[key], str):
+                errors.append(f"{name}: {key}: text")
+    if k == "blank" and "label" in study and not isinstance(study["label"], str):
+        errors.append(f"{name}: label: text")
+    keys = {"wait": {"kind", "seconds"}, "reading": {"kind"}, "diagnostics": {"kind"},
+            "blank": {"kind", "start_nm", "end_nm", "step_nm", "integration_s", "band_pass_nm", "label"},
+            "absorbance": {"kind", "blank", "label"}}[k]
     extra = set(study) - keys
     if extra:
         errors.append(f"{name}: unknown keys {', '.join(sorted(extra))} (study_format lists each kind's)")
     return errors
+
+
+NM = (250.0, 1000.0)            # TEMPLATE-like limit, Nicola's to confirm: the absorbance range duettat allows
+
+
+def _blank_errors(name: str, study: dict, lim: dict) -> list[str]:
+    errs = []
+    for key in ("start_nm", "end_nm"):
+        if key not in study:
+            errs.append(f"{name}: {key}: required, nm ({NM[0]:g} to {NM[1]:g})")
+    for key, lo, hi in (("start_nm", *NM), ("end_nm", *NM), ("step_nm", 0.5, 10.0), ("integration_s", 0.01, 10.0)):
+        if key in study:
+            v = study[key]
+            if not _num(v) or v < lo or v > hi:
+                errs.append(f"{name}: {key}: a finite number, {lo:g} to {hi:g}")
+    if "band_pass_nm" in study and study["band_pass_nm"] not in (1, 2, 3, 5, 10, 20):
+        errs.append(f"{name}: band_pass_nm: one of 1, 2, 3, 5, 10, 20")
+    if errs:
+        return errs
+    from . import spectra
+    p = spectra.params(study)
+    if p["end_nm"] <= p["start_nm"]:
+        return [f"{name}: end_nm above start_nm"]
+    span = p["end_nm"] - p["start_nm"]
+    if abs(span / p["step_nm"] - round(span / p["step_nm"])) > 1e-6:
+        errs.append(f"{name}: the range ({span:g} nm) is not a whole number of steps of {p['step_nm']:g} nm")
+    est = estimate_s(study)
+    if est > lim["study_minutes_max"] * 60:
+        errs.append(f"{name}: about {est / 60:.1f} min, over the longest study ({lim['study_minutes_max']:g} min): "
+                    "a shorter range, a bigger step or a shorter integration")
+    return errs
 
 
 def order_errors(studies: dict, order) -> list:
@@ -135,6 +208,10 @@ def validate(studies, prof: dict, order=None) -> dict:
     if not isinstance(studies, dict) or not studies:
         return {"ok": False, "studies": {}, "order": [], "minutes": 0, "errors": ["studies: {name: study}, at least one"]}
     oerr = order_errors(studies, order)
+    cuvettes = [n for n, s in studies.items() if isinstance(s, dict) and s.get("kind") in MEASURE_KINDS]
+    if len(cuvettes) > 1:
+        oerr = oerr + [f"one blank or absorbance study per request ({', '.join(cuvettes)}): the go-ahead asks the "
+                       "person for that cuvette; send each as its own request, the blank first"]
     out, total = {}, 0.0
     for name, s in studies.items():
         errs = check(name, s, prof)
@@ -148,5 +225,15 @@ def validate(studies, prof: dict, order=None) -> dict:
 
 
 def question_text(names: list[str], studies: dict) -> str:
-    """The go-ahead's question: what will change on the Duetta. No kind needs one in this version."""
-    return (f"duettat will change the Duetta ({', '.join(names)}). May it? Answer yes or no.")
+    """The go-ahead's question: the cuvette the person puts in (EzSpec's "Please insert blank." / "sample."), and
+    what then moves."""
+    parts = []
+    for n in names:
+        s = studies[n]
+        what = "the blank" if s.get("kind") == "blank" else "the sample"
+        if s.get("label"):
+            what += f" ({s['label']})"
+        parts.append(f"{n}: {what}")
+    return ("Put " + "; ".join(parts) + " in the cuvette holder and close the sample lid. duettat will then move the "
+            "Duetta's monochromator and filter wheels, open its shutters and measure (initializing it first if "
+            "needed: its motors home). Ready? Answer yes or no.")

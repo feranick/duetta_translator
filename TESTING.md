@@ -227,3 +227,17 @@ initialized, EzSpec's EZ closed that ICL's window and went on to initialize the 
 `duettat probe` then read it as usual (Idle, ready, every value as C1's; the lamp 239.6 h). So EzSpec opened during a
 duettat measurement would end it: the session window watches for EzSpec, never starts ICL while EzSpec runs, and a
 request whose ICL vanishes ends with that said (ICL's connection lost; EzSpec open), not a retry.
+
+## Phase 3: measuring from the chat (2026.12.16.20; option 2: EzSpec closed, ICL kept by the session window)
+
+First, at the PC: EzSpec closed; the session window open (Start > duettat > duettat session). Within a few seconds
+its rows should say "ICL for measuring: started by duettat; data channel held". A cuvette of water and a sample.
+
+| # | Do | Expect | Person at the Duetta |
+|---|---|---|---|
+| M1 | The session window open, EzSpec closed: watch its rows for 15 s; then `duettat instrument` | ICL started by duettat (no window of its own), data channel held; `instrument`: reachable, not ready, "Unknown": not initialized | no |
+| M2 | The chat: a `blank` study (300-800 nm, label water), its own request; the go-ahead answered Yes in the session window, the water in, the lid closed | ICL initialized first (about 21 s), the blank's scan (about 31 s) and its dark; the result: the blank's id, 251 points, the readings' file | yes |
+| M3 | The chat: an `absorbance` study, label the sample; Yes, the sample in | the spectrum against M2's blank; against EzSpec's own run of the same two cuvettes (EzSpec's absorbance within a few mA) | yes |
+| M4 | An `absorbance` request; STOP in the session window during its scan | `inst_acqStop`, ICL stopped, the request "stopped"; ICL still running and its channel held (the window's rows) | yes |
+| M5 | An `absorbance` request with the lid open when Yes is pressed; then another, opening the lid during the scan | refused before anything moves ("lid is open"); stopped when the lid opens | yes |
+| M6 | EzSpec opened while the session window keeps ICL | EzSpec ends duettat's ICL (R12); the rows say "EzSpec's"; a measuring request is refused ("EzSpec is open"), a reading still works; EzSpec closed again: duettat's ICL back within seconds | no |

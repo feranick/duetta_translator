@@ -23,10 +23,12 @@ except ImportError:  # 1.x
 
 # What the Duetta is, the kinds, and what a chat must never do on it (GUIDE.md section 6: keep the reporting rules).
 _INSTRUCTIONS = """duettat runs studies on the Duetta, HORIBA's fluorescence and absorbance spectrometer, through
-EzSpec's instrument control (ICL). This version only reads: `reading` (the Duetta's state now) and `wait`; it sets,
-moves and measures nothing yet. EzSpec must be open in its acquisition window at the PC: when it is not, `instrument`
-says so, and a person at the PC opens it (you cannot). The lamp is on whenever the Duetta is powered: never suggest
-switching it.
+EzSpec's instrument control (ICL). Kinds: `reading` (the Duetta's state now), `wait`, and absorbance measurements:
+`blank` (the blank in the holder, kept), then `absorbance` (a sample against the newest blank, or the one named).
+Each measurement is its own request (one cuvette: its go-ahead asks the person to put it in and close the lid), the
+blank first. Measuring needs EzSpec closed and the session window open at the PC (it runs ICL for duettat); readings
+work with EzSpec open too. When something is not so, the refusal says what; a person at the PC does it (you cannot).
+The lamp is on whenever the Duetta is powered: never suggest switching it.
 
 Only these tools reach the instrument. Never use scripts, shell commands, UI automation or the instrument's own
 files yourself: they bypass duettat's checks and the operator. If no tool does it, say so; do not look for a way.

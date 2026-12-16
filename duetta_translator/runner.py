@@ -51,7 +51,18 @@ def _diagnostics(inst, study, stopped) -> dict:
     return {"snapshot": inst.snapshot(), "dialogs": inst.dialogs()}
 
 
-KIND_RUNNERS = {"reading": _reading, "wait": _wait, "diagnostics": _diagnostics}
+def _blank(inst, study, stopped) -> dict:
+    from . import spectra
+    return spectra.measure_blank(inst, study, stopped)
+
+
+def _absorbance(inst, study, stopped) -> dict:
+    from . import spectra
+    return spectra.measure_sample(inst, study, stopped)
+
+
+KIND_RUNNERS = {"reading": _reading, "wait": _wait, "diagnostics": _diagnostics, "blank": _blank,
+                "absorbance": _absorbance}
 
 
 def _heartbeat(f: Path, done: threading.Event) -> None:

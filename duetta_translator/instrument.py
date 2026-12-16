@@ -6,9 +6,10 @@ is `local()`: no bridge in the desktop session. ICL lives only while EzSpec's ac
 it closed, the Duetta is "not reachable", and the reason says what to open (Nicola 2026-12-16: duettat beside EzSpec
 first; starting ICL itself later).
 
-This first version only reads (NEW_TRANSLATOR.md step 10): `status()` is ICL's state and `inst_status` (the
+`measure()` runs one phase of an absorbance measurement (measure.py: ICL run alone, EzSpec closed, its data
+channel held by the session window: iclhost.py; TESTING.md R6-R12). `status()` is ICL's state and `inst_status` (the
 instrument's live state, under EzSpec's names: its "Current Status of Duetta" window, 2026-12-16), `snapshot()` adds `inst_configuration` (the parts' lists, the lamp's hours, firmware, the
-CCD's coefficients) and ICL's error log. Nothing here sends a command that changes the Duetta.
+CCD's coefficients) and ICL's error log.
 
 `Simulated` answers the same verbs with what ICL answered at the PC (2026-12-16, after initializing), from a file:
 every finding at the instrument becomes simulator behaviour and a test (GUIDE.md section 6).
@@ -57,6 +58,11 @@ class Instrument:
                 raise Stopped("STOP while waiting")
             time.sleep(min(0.1, max(0.0, end - time.monotonic())))
         return {"waited_s": float(seconds)}
+
+    def measure(self, sets: list[dict], stopped) -> dict:
+        """One phase (acq.py's sets) run and read: {points: [{nm, ref_ua, abs_ua, ...}], seconds, states}. The
+        Duetta moves, its shutters open: only for studies of GO_AHEAD_KINDS."""
+        raise NotImplementedError
 
     def stop_now(self) -> None:
         """Stop what the instrument is doing at once (STOP), where it can."""
@@ -110,6 +116,36 @@ class Simulated(Instrument):
             if leaves:                            # what a stop changed besides (a test sets it: ftirt's open Collect)
                 self._write(**leaves)
             raise
+
+
+    def measure(self, sets: list[dict], stopped) -> dict:
+        """Points as an ICL phase gives them: the wavelengths the sets scan, detector values from a smooth lamp
+        curve (R8's water: about 0.25-1.1 µA), the dark at 180 nm small; sim_measure_s: how long a phase lasts."""
+        import math
+        st = self._state()
+        if st.get("lid") != "Closed":
+            raise RuntimeError("the sample lid is open: close it (ICL measures with it open, room light reaches the "
+                               "detectors: TESTING.md R11)")
+        pts, n = [], 0
+        for s in sets:
+            for i in range(int(s.get("SCAN_COUNT") or 0)):
+                nm = float(s["EXC_MONO"]) - i * float(s.get("WL_STEP") or 1)
+                lamp = 0.0 if nm < 200 else 0.25 + 0.85 * math.exp(-((nm - 470) / 160) ** 2)
+                dark = nm < 200
+                ref = 0.008 if dark else lamp
+                ab = 0.007 if dark else lamp * (0.9 + 0.05 * math.sin(nm / 37)) * float(st.get("sim_transmission", 1))
+                pts.append({"point": n, "nm": nm, "ref_ua": ref, "abs_ua": ab, "aux": -0.05, "ms": n * 90})
+                n += 1
+        end = time.monotonic() + float(st.get("sim_measure_s", 0.05))
+        while time.monotonic() < end:
+            if stopped():
+                leaves = st.get("sim_stop_leaves")
+                if leaves:
+                    self._write(**leaves)
+                raise Stopped("STOP: ICL stopped (simulated)")
+            time.sleep(0.01)
+        self._write(excitation_wavelength_nm=pts[-1]["nm"] if pts else st.get("excitation_wavelength_nm"))
+        return {"points": pts, "seconds": float(st.get("sim_measure_s", 0.05)), "states": []}
 
 
 HOLDERS = {"1": "Standard Single Cuvette Holder", "3": "universal tray"}   # plate_type: EzSpec's name (screen,
@@ -166,8 +202,10 @@ class Duetta(Instrument):
             r = self._ask("inst_getInstState")
             state = r["inst_getInstState"].value
             if state in ("Initializing", "Unknown", None):     # inst_status refused while initializing (-127)
-                return {"reachable": True, "ready": False, "state": state,
-                        "why": f"ICL's state is {state!r}: EzSpec is initializing the Duetta; wait for 'Idle'"}, {}
+                why = (f"ICL's state is {state!r}: the Duetta is initializing; wait for 'Idle'" if state == "Initializing"
+                       else f"ICL's state is {state!r}: the Duetta is not initialized (an ICL just started: EzSpec's "
+                            "EZ initializes it, or duettat's first measurement, under its go-ahead)")
+                return {"reachable": True, "ready": False, "state": state, "why": why}, {}
             st = self._ask("inst_status")["inst_status"]
         except icl.IclError as ex:
             c = ex.__cause__ or ex                              # the system's words once (C4: said twice before)
@@ -214,6 +252,14 @@ class Duetta(Instrument):
         out["icl_version"] = r["get node_version"].value
         out["order_sorting_crossovers_nm"] = [_f(r["get inst_osXovers[0]"].value), _f(r["get inst_osXovers[1]"].value)]
         return out
+
+
+def _measure(self, sets: list[dict], stopped) -> dict:
+    from . import measure
+    return measure.run_phase(sets, stopped)
+
+
+Duetta.measure = _measure                       # measure.py: ICL's acquisition, the session window's data channel
 
 
 def local() -> Instrument:

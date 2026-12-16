@@ -31,9 +31,9 @@ from lab_translator import winsetup as W
 
 MODULES = ["lab_translator", "duetta_translator", "mcp", "cryptography", "segno", "psutil", "filelock"]
 #           TEMPLATE: the instrument's own libraries too (numpy, its SDK...)
-NEEDS = ("EzSpec must be open at the PC in its acquisition window (EzSpec, then EZ): duettat reaches the Duetta through "
-         "the ICL EzSpec starts. The session window (Start > duettat > duettat session, or `duettat bridge start` over "
-         "SSH) shows the requests, the go-ahead and STOP.")
+NEEDS = ("The session window open at the PC (Start > duettat > duettat session, or `duettat bridge start` over SSH): "
+         "it shows the requests, the go-ahead and STOP, and with EzSpec closed it runs ICL for duettat's measurements. "
+         "Readings also work through EzSpec's own ICL (EzSpec open in its acquisition window, EZ clicked).")
 
 
 def check(log: W.Log | None = None) -> bool:

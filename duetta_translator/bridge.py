@@ -73,7 +73,23 @@ def watch() -> dict:
     """What the session window shows of the instrument, read every WATCH_S by labt's watcher on its own thread,
     only while no verb runs (instront's Watch): the Duetta's state through ICL (instrument.Duetta.status)."""
     from . import instrument
+    if not config.simulated():
+        from .iclhost import KEEPER
+        k = KEEPER.tick()                   # ICL kept for measuring: started when EzSpec is closed, its data held
+        st = instrument.local().status()
+        st["keeper"] = {x: k.get(x) for x in ("note", "ezspec", "started_by_duettat", "channel")}
+        return st
     return instrument.local().status()
+
+
+def _end() -> None:
+    """The session window ends: the data channel let go (ICL stays: it outlives a client closed after Idle, R10),
+    then what local() held."""
+    from . import instrument
+    if not config.simulated():
+        from .iclhost import KEEPER
+        KEEPER.close()
+    instrument.close()
 
 
 def info() -> dict:
@@ -101,7 +117,7 @@ def host():
     from lab_translator.lock import InstrumentLock
     from . import instrument
     return bridge.Host(make(kind="session"), holding=lambda: InstrumentLock(config.lock_path()).holder(),
-                       on_end=instrument.close)          # what local() held, released once the bridge stopped
+                       on_end=_end)                      # the data channel and what local() held, once it stopped
 
 
 def serve(sim: bool | None = None, out=print) -> int:

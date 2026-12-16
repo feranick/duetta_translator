@@ -440,6 +440,8 @@ and the go-ahead between them.
 - **EzSpec ends any running ICL** and starts its own (R12): the session window never starts ICL while EzSpec runs,
   and a request whose ICL vanishes says so (EzSpec opened) instead of retrying.
 
+**Built (2026.12.16.20):** `iclhost.py` (the session window's keeper: ICL started with no console when EzSpec is closed, its binary channel held and recorded to `DUETTAT_HOME/icl/binary_<time>.bin`), `measure.py` (a phase through ICL: refusals first, initialization if needed, the lid checked before and during, STOP, the data read from the record), `spectra.py` (the kinds; blanks kept in `DUETTAT_HOME/blanks`, readings and spectra as CSV in `DUETTAT_OUT/spectra`). **One cuvette per request**: labt's go-ahead is asked once per request, so a blank and each sample are requests of their own (the decided "each behind its go-ahead"). Each run's ratio is taken less its own dark (the blank's kept with it). The absorbance range allowed: 250-1000 nm (`studies.NM`): Nicola's to confirm. A measurement leaves the monochromator and wheels where it ended (as EzSpec does): `left_changed` says so. To try at the Duetta: TESTING.md phase 3.
+
 To build, in order: the session window's ICL (start, watch, stop with it); the kinds `blank` and `absorbance`
 (`acquire`'s run, for each phase: the sets, `inst_acqStart`, continue at Prepped and Stopped; STOP = `inst_acqStop`;
 the blank's points kept in the request for the samples after it); their results (the spectrum A per nm, the

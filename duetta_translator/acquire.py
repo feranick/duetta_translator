@@ -70,8 +70,12 @@ def points(data: bytes) -> list[dict]:
     while i + HEADER <= len(data):
         magic, kind, etype, _f6, count, f12, _f16 = struct.unpack_from("<HHHHIII", data, i)
         size = SIZE.get(etype)
-        if magic != MAGIC or size is None:
-            break
+        if magic != MAGIC or size is None or count * size > MAX_PAYLOAD:
+            j = data.find(b"\x55\xaa", i + 1)       # a record begun mid-packet (the session window's file, read
+            if j < 0:                                # from where a phase began): on to the next header
+                break
+            i = j
+            continue
         payload = data[i + HEADER:i + HEADER + count * size]
         i += HEADER + count * size
         if kind != 1:

@@ -1,0 +1,147 @@
+"""measure.py: one phase of a measurement through ICL, its data read from the session window's record of the binary
+channel (iclhost.py). What `icl-acquire` learnt at the Duetta (TESTING.md R8-R12), as the runner's step:
+
+- ICL must be duettat's (EzSpec closed: R12) and its binary channel held by the session window (R9, R10).
+- Not initialized ("Unknown"): `inst_initialize` first (the motors home, about 21 s: R7), under the study's go-ahead.
+- The lid must be closed, before and throughout (ICL scans with it open: R11); opened: `inst_acqStop`.
+- The phase loaded and checked, `inst_acqStart`, `inst_acqContinue` at Prepped and at Stopped, until Idle (R8).
+- STOP: `inst_acqStop`, then ICL followed until it is no longer preparing, running or stopping (R9).
+- The data: the bytes the session window recorded after the phase began (`acquire.points`), once Idle.
+"""
+from __future__ import annotations
+
+import time
+from pathlib import Path
+
+from . import acq, acquire, icl, iclhost
+from .instrument import Stopped, _xml        # Stopped: the runner's (a study stopped, the request ends "stopped")
+
+BUSY = ("prepping", "running", "busy", "stopping", "initializing")
+
+
+def lid(c: icl.Client) -> str | None:
+    """The sample lid now (inst_status' sample_lid lidState: "Open" or "Closed")."""
+    r = c.ask("inst_status")
+    return (_xml(r.values).get("sample_lid") or {}).get("lidState") if r.ok else None
+
+
+def ready_icl(stopped, keeper=iclhost.read_state) -> dict:
+    """Refusals before anything is sent: EzSpec open, no session window keeping ICL, no data channel. The keeper's
+    state otherwise."""
+    k = keeper()
+    if k.get("ezspec"):
+        raise RuntimeError(f"EzSpec is open ({', '.join(k['ezspec'])}): duettat measures through an ICL of its own, "
+                           "with EzSpec closed (EzSpec's ICL serves EzSpec's data channel). Close EzSpec at the PC.")
+    if not k.get("fresh"):
+        raise RuntimeError("no session window keeps ICL: open it at the PC (Start > duettat > duettat session), or "
+                           "`duettat bridge start` over SSH, with EzSpec closed")
+    ch = k.get("channel") or {}
+    if not ch.get("alive") or not ch.get("file"):
+        raise RuntimeError(f"the session window does not hold ICL's data channel yet ({k.get('note') or 'starting'}):"
+                           " wait a few seconds and send the request again")
+    return k
+
+
+def initialize(c: icl.Client, stopped, timeout_s: float = 120.0, poll_s: float = 1.0, say=print) -> dict:
+    """inst_initialize when ICL is not initialized ("Unknown"); its state followed to Idle."""
+    r = c.ask("inst_initialize")
+    if not r.ok:
+        raise RuntimeError("ICL refused inst_initialize: " + "; ".join(r.errors or r.values))
+    t0 = time.monotonic()
+    while True:
+        if stopped():
+            raise Stopped("STOP while the Duetta initialized (it finishes its initialization by itself)")
+        st = c.ask("inst_getInstState").value
+        if st == "Idle":
+            return {"initialized_s": round(time.monotonic() - t0, 1)}
+        if time.monotonic() - t0 > timeout_s:
+            raise RuntimeError(f"ICL still {st!r} {timeout_s:g} s after inst_initialize")
+        time.sleep(poll_s)
+
+
+def stop(c: icl.Client, settle_s: float = 15.0, poll_s: float = 0.5) -> str | None:
+    """inst_acqStop, then ICL followed until it is no longer busy; its last state."""
+    c.ask("inst_acqStop")
+    t0, st = time.monotonic(), None
+    while time.monotonic() - t0 < settle_s:
+        st = c.ask("inst_getInstState").value
+        if not any(w in (st or "").lower() for w in BUSY):
+            break
+        time.sleep(poll_s)
+    return st
+
+
+def run_phase(sets: list[dict], stopped, timeout_s: float = 600.0, poll_s: float = 0.5, host: str = "127.0.0.1",
+              port: int | None = None, keeper=iclhost.read_state, tail_s: float = 1.5) -> dict:
+    """One phase (its sets, one method index) run and read: {points, states, seconds, initialized_s?}."""
+    k = ready_icl(stopped, keeper)
+    data = Path(k["channel"]["file"])
+    out: dict = {"states": []}
+    with icl.Client(host, port or icl.PORT, timeout_s=10.0) as c:
+        state = c.ask("inst_getInstState").value
+        if state == "Unknown":
+            out.update(initialize(c, stopped))
+            state = c.ask("inst_getInstState").value
+        if state != "Idle":
+            raise RuntimeError(f"ICL's state is {state!r}, not 'Idle': another acquisition? nothing sent")
+        if lid(c) != "Closed":
+            raise RuntimeError("the sample lid is open: close it (ICL measures with it open, room light reaches the "
+                               "detectors: TESTING.md R11)")
+        for cmd in ["inst_acqReset", *[acq.command(s) for s in sets], "inst_checkAcq"]:
+            r = c.ask(cmd)
+            if not r.ok:
+                raise RuntimeError(f"ICL refused {cmd.split()[0]}: " + "; ".join(r.errors or r.values))
+        offset = data.stat().st_size if data.exists() else 0
+        t0 = time.monotonic()
+        r = c.ask("inst_acqStart")
+        if not r.ok:
+            raise RuntimeError("ICL refused inst_acqStart: " + "; ".join(r.errors or r.values))
+        seen, continues, last = False, 0, None
+        try:
+            while True:
+                if stopped():
+                    raise Stopped("STOP")
+                state = c.ask("inst_getInstState").value
+                if state != last:
+                    out["states"].append({"s": round(time.monotonic() - t0, 2), "state": state})
+                    last = state
+                low = (state or "").lower()
+                if "running" in low or "busy" in low:
+                    seen = True
+                    if lid(c) != "Closed":
+                        raise Stopped("the sample lid was opened")
+                if "prepped" in low or "stopped" in low:
+                    if continues >= 3:
+                        raise RuntimeError(f"ICL still {state!r} after {continues} inst_acqContinue")
+                    r = c.ask("inst_acqContinue")
+                    continues += 1
+                    if not r.ok:
+                        raise RuntimeError(f"ICL refused inst_acqContinue in {state!r}")
+                elif state == "Idle" and (seen or continues):
+                    break
+                if time.monotonic() - t0 > timeout_s:
+                    raise RuntimeError(f"ICL still {state!r} after {timeout_s:g} s")
+                time.sleep(poll_s)
+        except Stopped as ex:
+            out["stopped_state"] = stop(c)
+            raise Stopped(f"{ex}: ICL stopped ({out['stopped_state']})") from ex
+        except Exception:
+            out["stopped_state"] = stop(c)
+            raise
+    out["seconds"] = round(time.monotonic() - t0, 1)
+    pts, size, waited = [], -1, 0.0
+    while waited <= tail_s * 4:                     # the last packets after Idle (the session window appends them)
+        time.sleep(tail_s / 2)
+        waited += tail_s / 2
+        now = data.stat().st_size
+        if now == size:
+            break
+        size = now
+    with open(data, "rb") as f:
+        f.seek(offset)
+        pts = acquire.points(f.read())
+    expected = sum(int(s.get("SCAN_COUNT") or 0) for s in sets)
+    if len(pts) != expected:
+        raise RuntimeError(f"{len(pts)} points read from ICL's data channel, {expected} expected")
+    out["points"] = pts
+    return out
