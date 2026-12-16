@@ -163,7 +163,14 @@ says "Initializing", `inst_getHdwInitState` 1 (2 once done), `inst_status` is re
   time left), `lmb_lampGetTotalOn` (1/10 h), `lmb_acqFirstData`/`lmb_acqNextData` (the data). Never: `kzc` ("Kill
   Zombie Clients"), `exit`, `inst_firmwareUpdate`, `lmb_lampClr*`, `lmb_lampSet*`, `*_saveDb`.
 
-**Next (Nicola agreed, 11:00): `duettat icl-check`** loads this morning's sample phase (300-800 nm, 2 nm, 0.05 s, 5 nm)
+**R3b passed (11:12)**: `duettat icl-check`'s sets became, in ICL, EzSpec's own motor positions and timing (TESTING.md). ICL answers `inst_appendAcqSet` with the number of parameters it took (the method index aside: 28 for a whole set, 8 for a later one) and `inst_checkAcq` with the phase's time in ms, its points and 0 (4779, 251, 0): duettat checks both, and has ICL's own estimate before anything runs.
+
+**R4 passed (11:26): ICL answers over SSH**, from another Windows session (it is a TCP server). So `instrument.connect()` can be the ICL client itself, as phnt's SDK: no bridge verbs in the desktop session (GUIDE.md section 3: "when the probes work over SSH too, remove bridge.py"; the session window stays, for the go-ahead and STOP at the PC). What still needs a desktop session: EzSpec, which starts ICL. **R5: ICL does not outlive EzSpec's acquisition window** (with only the launcher open, 25000 refuses). For Nicola (2026-12-16): (1) duettat beside EzSpec (EzSpec open in its acquisition window; duettat refuses, naming it, otherwise; acts only while ICL is Idle, under its own lock), or (2) duettat starting `icl.exe` itself when EzSpec is closed, and initializing the instrument (`inst_initialize` homes every motor: a go-ahead), knowing EzSpec shuts down a running ICL when it starts. Proposed: (1) first.
+**Decided (Nicola, 2026-12-16 11:31): (1) now, (2) the goal.** For (2), first: what `inst_initialize` does (ICL's log while EzSpec initializes), and whether `icl.exe` started by duettat (from its session, without EzSpec) reaches the Duetta.
+
+**The lamp (Nicola, 2026-12-16): it is on whenever the Duetta is powered; the only way to switch it off is to switch the instrument off.** So its hours are the cost of the Duetta being on, not of EzSpec or duettat. duettat never switches the lamp (`inst_lampOn`, `inst_lampOff`, `lmb_lamp*` stay refused); it reports the lamp's state and hours (`inst_status`, `inst_configuration`) in its status.
+
+**Was: (Nicola agreed, 11:00): `duettat icl-check`** loads this morning's sample phase (300-800 nm, 2 nm, 0.05 s, 5 nm)
 into ICL and has it check it, nothing moved; ICL's session log should then show the same "Method Index 0" sets and
 `UID_MOTOR_*` positions as EzSpec's run (800, 698, 438; filter wheel 3, 2, 5; slit 4).
 
@@ -256,7 +263,7 @@ choice between (a), (b) and (c) after it, with Nicola.
 
 ### The first probe (setup 2026.12.15.1; `discovery.py`)
 
-Until the surface is chosen, `instrument.local()` off the simulator is `Unchosen`: no study but the admin's
+Until 2026.12.16.2 (the read-only version: `instrument.Duetta`), `instrument.local()` off the simulator was `Unchosen`: no study but the admin's
 `diagnostics`, and `duettat probe` reports, read only: HORIBA's folders under Program Files, ProgramData and AppData
 (their programs and settings files, `id.txt`, `icl_settings.ini` whole), HORIBA's processes with their sessions and
 listen addresses, Device Manager's HORIBA devices, and ICL on 25000: its hello and its answers to
@@ -346,11 +353,15 @@ EzSpec closed, the Duetta on: is it present in Windows, and does ICL stop with E
 
 ## 2. The study kinds
 
-Not decided. Read-only kinds first (NEW_TRANSLATOR.md step 10). The manual's acquisitions, as candidates: an
-absorbance spectrum (start and end 250-1000 nm, increment, band pass, integration, a blank), absorbance kinetics,
-an emission spectrum (excitation 250-1000 nm, emission 250-1100 nm, band passes, integration, accumulations), an
-EEM, fixed-wavelength kinetics, a Peltier temperature. Likely go-ahead: the lamp's ignition (lamp life, lockout), a
-temperature set point, anything that moves a filter wheel or opens the shutter with a sample in place.
+**2026.12.16.2, read only** (NEW_TRANSLATOR.md step 10): `reading` (ICL's state and `inst_status`: the excitation
+monochromator in nm, band passes, filters, polarizers, shutters, the lamp and its door, the lid, the holder, the
+CCD's °C), `wait` (time, nothing sent), the admin's `diagnostics` (`snapshot()`: the configuration too). No kind
+needs the go-ahead yet; the template's placeholder `move` and its `move_max_mm` are gone.
+
+Next, measuring: an absorbance spectrum first (`acq.absorbance_sets`, checked by R3b), once the data's way back is
+known (ICL's binary channel, 25001, or `lmb_acqFirstData`: from ibl.dll), with its go-ahead (`inst_acqPrep` moves the
+monochromator, filter wheels and slits to their start; the shutter opens) and the person's act between phases
+(EzSpec's "Please insert sample." / "Please insert blank."). Then an emission spectrum, an EEM, kinetics.
 
 ## 3. Phases at the instrument
 

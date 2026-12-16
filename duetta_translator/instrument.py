@@ -1,39 +1,36 @@
-"""instrument.py: the Duetta itself: the few verbs duettat needs, and a simulator behind the same verbs.
+"""instrument.py: the Duetta itself, through EzSpec's ICL, and a simulator behind the same verbs.
 
-TEMPLATE: this is the instrument's part, written for the Duetta (GUIDE.md, "Finding the control surface"):
-`Instrument` is what every study uses, and nothing else talks to the instrument. Keep it small: a few verbs, each
-one read back after it acts (never assume a setting took), each one stoppable where the instrument allows
-(`stopped()` is checked while it waits). `Simulated` answers the same verbs from a file, so the whole project runs
-and is tested with no instrument (`DUETTAT_MODE=sim`).
+duettat talks to ICL, the "Instrument Control Server" EzSpec starts with its acquisition window (icl.exe, TCP 25000,
+`icl.py`; planning.md section 1). ICL answers from any Windows session, SSH's included (TESTING.md R4), so `connect()`
+is `local()`: no bridge in the desktop session. ICL lives only while EzSpec's acquisition window is open (R5): with
+it closed, the Duetta is "not reachable", and the reason says what to open (Nicola 2026-12-16: duettat beside EzSpec
+first; starting ICL itself later).
 
-Two ways to it. `local()`: the instrument as this process reaches it directly (its SDK, its software's scripting);
-the bridge's verbs call this one, in the desktop session where EzSpec runs. `connect()`: what the CLI, the
-MCP server and the runner use: `local()` when EzSpec answers from any session (an SDK), else an object whose
-methods call the bridge's verbs (bridge.Link). A bridge verb never calls `connect()`: in a bridge translator that
-is the bridge itself (instront, 2026-12-12).
+This first version only reads (NEW_TRANSLATOR.md step 10): `status()` is ICL's state and `inst_status` (the
+instrument's live state: monochromator, band passes, filters, polarizers, shutters, lamp, lamp door, lid, sample
+holder, CCD temperature), `snapshot()` adds `inst_configuration` (the parts' lists, the lamp's hours, firmware, the
+CCD's coefficients) and ICL's error log. Nothing here sends a command that changes the Duetta.
 
-Rebuild `Simulated` from the first probe (`duettat probe`): the same names, units and error shapes the software
-returned (instront: "KiloNewtons", not "Kilonewtons"). Every finding at the instrument becomes simulator behaviour
-and a test that fails without its fix (`sim_stop_leaves` below is ftirt's: OMNIC's Collect window left open by a STOP).
+`Simulated` answers the same verbs with what ICL answered at the PC (2026-12-16, after initializing), from a file:
+every finding at the instrument becomes simulator behaviour and a test (GUIDE.md section 6).
 """
 from __future__ import annotations
 
 import time
+import xml.etree.ElementTree as ET
 
 from lab_translator import store
 
 from . import config
-
 
 class Stopped(Exception):
     """STOP arrived while the instrument acted."""
 
 
 class Instrument:
-    """The verbs duettat uses. TEMPLATE: implement them for the Duetta (its SDK, its software's scripting, or its
-    user interface as the last resort), each reading back what it did."""
+    """The verbs duettat uses, each reading back what it did."""
 
-    VOLATILE = ("time", "live.*")   # TEMPLATE: snapshot keys that change by themselves (readings, clocks): ignored
+    VOLATILE = ("time", "live.*", "pc.*", "configuration.ex_lamp.total_on_hours")   # change by themselves: not compared
     #                                  when the runner compares the instrument before and after a request
 
     def status(self) -> dict:
@@ -44,126 +41,182 @@ class Instrument:
         """Everything readable about the instrument, as its software shows it: every setting and state, read only.
         The runner reads it before a request and again after it, and reports what still differs (a side effect of
         the software's own stop: ftirt's open Collect window, the range a stopped alignment left at 5500); the admin's
-        `diagnostics` kind returns it. TEMPLATE: every value the software's screens show, by their names there."""
+        `diagnostics` kind returns it."""
         return self.status()
 
     def dialogs(self) -> list:
         """The software's open modal dialogs, by their titles ("Smart Accessory Change"): while one is open nothing
         that changes the instrument is sent (the runner refuses to start, the bridge refuses tier 1-2 verbs), since a
-        command could go into the dialog. TEMPLATE: list them (UI Automation, the software's own API)."""
+        command could go into the dialog. EzSpec's prompts ("Please insert sample.") are not seen through ICL."""
         return []
 
     def wait(self, seconds: float, stopped) -> dict:
-        """The placeholder study kind `wait`: TEMPLATE: replace with the instrument's own measurement."""
-        raise NotImplementedError
-
-    def move(self, to_mm: float, stopped) -> dict:
-        """The placeholder study kind `move`, something a person must allow first (the go-ahead): TEMPLATE."""
-        raise NotImplementedError
+        """The study kind `wait`: time passes, nothing is sent (between studies; STOP ends it)."""
+        end = time.monotonic() + float(seconds)
+        while time.monotonic() < end:
+            if stopped():
+                raise Stopped("STOP while waiting")
+            time.sleep(min(0.1, max(0.0, end - time.monotonic())))
+        return {"waited_s": float(seconds)}
 
     def stop_now(self) -> None:
         """Stop what the instrument is doing at once (STOP), where it can."""
 
     def restore(self, before: dict) -> dict:
         """Put back the set-up a request changed (the request's last step, however it ended). before: the snapshot
-        taken before the request. TEMPLATE: put back each setting that can be set; the runner then compares."""
+        taken before the request. This version sets nothing: nothing to put back."""
         return {}
 
 
+# The Duetta's state as ICL's inst_status gave it (2026-12-16 10:38, after initializing): the simulator's start.
+SIM_START = {
+    "state": "Idle", "acq_status": "Idle", "excitation_nm": 350.0, "excitation_bandpass": "5",
+    "emission_bandpass": "1", "excitation_filter": "Open", "emission_filter": "Open", "excitation_polarizer": "Open",
+    "emission_polarizer": "Open", "excitation_shutter": "Closed", "emission_shutter": "Closed", "lamp": "On",
+    "lamp_door": "Closed", "lid": "Closed", "sample_holder": "Standard Single Cuvette Holder (type 1)",
+}
+SIM_LIVE = {"ccd_temperature_c": 5.09}
+
+
 class Simulated(Instrument):
-    """The same verbs, answered from out/sim_instrument.json: any computer, no instrument."""
+    """The same verbs, answered from out/sim_instrument.json, in ICL's shapes: any computer, no instrument."""
 
     def _path(self):
         return config.out_dir() / "sim_instrument.json"
 
     def _state(self) -> dict:
-        return {"position_mm": 0.0, **(store.read_json(self._path()) or {})}
+        return {**SIM_START, **(store.read_json(self._path()) or {})}
 
     def _write(self, **changes) -> None:
         self._path().parent.mkdir(parents=True, exist_ok=True)
-        store.write_json(self._path(), {**self._state(), **changes})
+        store.write_json(self._path(), {**(store.read_json(self._path()) or {}), **changes})
 
     def status(self) -> dict:
-        st = self._state()
-        return {"reachable": True, "why": "simulated", "simulated": True, "position_mm": st["position_mm"]}
+        st = {k: v for k, v in self._state().items() if not k.startswith("sim_") and k != "dialogs"}
+        return {"reachable": True, "why": "simulated", "simulated": True, "ready": st.get("state") == "Idle", **st,
+                "live": dict(SIM_LIVE)}
 
     def snapshot(self) -> dict:
-        st = {k: v for k, v in self._state().items() if not k.startswith("sim_")}
-        return {"reachable": True, "time": time.time(), **st}
+        return {**self.status(), "time": time.time()}
 
     def dialogs(self) -> list:
         return list(self._state().get("dialogs") or [])
 
-    def _stopped(self, why: str):
-        leaves = self._state().get("sim_stop_leaves")
-        if leaves:                            # the software's own stop changing something else (a test sets it)
-            self._write(**leaves)
-        raise Stopped(why)
-
     def wait(self, seconds: float, stopped) -> dict:
-        end = time.monotonic() + float(seconds)
-        while time.monotonic() < end:
-            if stopped():
-                self._stopped("STOP while waiting")
-            time.sleep(min(0.1, max(0.0, end - time.monotonic())))
-        return {"waited_s": float(seconds)}
-
-    def move(self, to_mm: float, stopped) -> dict:
-        start = self._state()["position_mm"]
-        steps = 10
-        for k in range(1, steps + 1):
-            if stopped():
-                self._stopped("STOP during the move")
-            pos = start + (float(to_mm) - start) * k / steps
-            self._write(position_mm=round(pos, 6))
-            time.sleep(0.02)
-        return {"position_mm": self._state()["position_mm"]}          # read back, as the real one must
-
-    def restore(self, before: dict) -> dict:
-        if "position_mm" in before:                         # what the runner set; nothing else (as a real one)
-            self._write(position_mm=before["position_mm"])
-        return {"position_mm": self._state()["position_mm"]}
+        try:
+            return super().wait(seconds, stopped)
+        except Stopped:
+            leaves = self._state().get("sim_stop_leaves")
+            if leaves:                            # what a stop changed besides (a test sets it: ftirt's open Collect)
+                self._write(**leaves)
+            raise
 
 
-class Unchosen(Instrument):
-    """The PC before duettat drives the Duetta: no study but the admin's `diagnostics`, whose snapshot (and
-    `duettat probe`'s) is what discovery.py finds of EzSpec, ICL and the Duetta's USB devices. Read only. Replaced by
-    the real verbs once the probes have chosen the control surface (planning.md, section 1)."""
+HOLDERS = {"1": "Standard Single Cuvette Holder", "3": "universal tray"}   # plate_type: EzSpec's name (screen,
+#                                                                         2026-12-16), the -UNI tray (the slide runs)
+NOT_OPEN = ("ICL does not answer on 127.0.0.1:25000: EzSpec's acquisition window is not open. At the PC: open EzSpec "
+            "and click EZ (ICL starts with it, and initializes the Duetta)")
 
-    WHY = ("duettat does not drive the Duetta yet: its control surface is being chosen (planning.md, section 1); "
-           "`duettat probe` reports what is on this PC")
-    VOLATILE = ("time", "live.*", "pc.*")
+
+def _xml(values: list[str]) -> dict:
+    """ICL's XML answer (inst_status, inst_configuration) as {part: {attribute: value}}, the uid dropped."""
+    text = "\n".join(values)
+    root = ET.fromstring(text[text.index("<instrument"):] if "<instrument" in text else text)
+    out = {"instrument": {k: v for k, v in root.attrib.items() if k != "uid"}}
+    for e in root:
+        out[e.tag] = {k: v.strip() for k, v in e.attrib.items() if k != "uid"}
+    return out
+
+
+def _f(x):
+    try:
+        return float(x)
+    except (TypeError, ValueError):
+        return x
+
+
+def _holder(part: dict) -> str | None:
+    if not part:
+        return None
+    t = part.get("plate_type")
+    return f"{HOLDERS.get(t, 'holder')} (type {t})"
+
+
+class Duetta(Instrument):
+    """The Duetta through EzSpec's ICL (icl.Client), read only. Each call its own short connection (ICL takes
+    several clients; EzSpec's stays)."""
+
+    def __init__(self, host: str = "127.0.0.1", port: int | None = None, timeout_s: float = 10.0):
+        self.host, self.port, self.timeout_s = host, port, timeout_s
+
+    def _ask(self, *commands: str) -> dict:
+        from . import icl
+        with icl.Client(self.host, self.port or icl.PORT, self.timeout_s) as c:
+            return {cmd: c.ask(cmd) for cmd in commands}
 
     def status(self) -> dict:
-        from . import discovery
-        return {"reachable": False, "why": self.WHY, **discovery.brief()}
+        from . import icl
+        try:
+            r = self._ask("inst_getInstState")
+            state = r["inst_getInstState"].value
+            if state in ("Initializing", "Unknown", None):     # inst_status refused while initializing (-127)
+                return {"reachable": True, "ready": False, "state": state,
+                        "why": f"ICL's state is {state!r}: EzSpec is initializing the Duetta; wait for 'Idle'"}
+            st = self._ask("inst_status")["inst_status"]
+        except icl.IclError as ex:
+            return {"reachable": False, "ready": False, "why": f"{NOT_OPEN} ({ex})"}
+        if not st.ok:
+            return {"reachable": True, "ready": False, "state": state,
+                    "why": "ICL's inst_status: " + "; ".join(st.errors or st.values) + f" (code {st.code})"}
+        parts = _xml(st.values)
+        g = lambda part, attr="position": (parts.get(part) or {}).get(attr)            # noqa: E731
+        return {"reachable": True, "ready": state == "Idle", "state": state,
+                "why": None if state == "Idle" else f"ICL's state is {state!r}: busy (an acquisition, EzSpec's?)",
+                "acq_status": g("instrument", "acqStatus"),
+                "excitation_nm": _f(g("ex_monochromator")), "excitation_bandpass": g("ex_bandwidth"),
+                "emission_bandpass": g("em_bandwidth_1"), "excitation_filter": g("ex_filterwheel"),
+                "emission_filter": g("em_filterwheel_1"), "excitation_polarizer": g("ex_polarizer"),
+                "emission_polarizer": g("em_polarizer_1"), "excitation_shutter": g("ex_shutter"),
+                "emission_shutter": g("em_shutter_1"), "lamp": g("ex_lamp"), "lamp_door": g("ex_lamp", "door"),
+                "lid": g("sample_lid", "lidState"), "sample_holder": _holder(parts.get("sample_plate")),
+                "live": {"ccd_temperature_c": _f(g("ccd", "temperature"))}, "parts": parts}
 
     def snapshot(self) -> dict:
-        from . import discovery
-        return {"reachable": False, "why": self.WHY, "time": time.time(), "pc": discovery.inventory()}
-
-    def wait(self, seconds: float, stopped) -> dict:
-        raise RuntimeError(self.WHY)
-
-    def move(self, to_mm: float, stopped) -> dict:
-        raise RuntimeError(self.WHY)
+        from . import icl
+        st = self.status()
+        out = {**st, "time": time.time()}
+        if not st.get("reachable"):
+            from . import discovery
+            out["pc"] = discovery.inventory()                   # why not: what runs on the PC, its USB devices
+            return out
+        if st.get("state") in ("Initializing", "Unknown", None):
+            return out
+        try:
+            r = self._ask("inst_configuration", "inst_getErrorLog", "get node_version", "get inst_osXovers[0]",
+                          "get inst_osXovers[1]")
+        except icl.IclError as ex:
+            return {**out, "errors": [str(ex)]}
+        cfg = r["inst_configuration"]
+        out["configuration"] = _xml(cfg.values) if cfg.ok else {"errors": cfg.errors, "code": cfg.code}
+        out["error_log"] = r["inst_getErrorLog"].values
+        out["icl_version"] = r["get node_version"].value
+        out["order_sorting_crossovers_nm"] = [_f(r["get inst_osXovers[0]"].value), _f(r["get inst_osXovers[1]"].value)]
+        return out
 
 
 def local() -> Instrument:
-    """The instrument as this process reaches it directly (the bridge's verbs, `duettat probe`), or the simulator.
-    TEMPLATE: return the real one here (its SDK, its software's scripting, UI Automation)."""
+    """The instrument as this process reaches it directly: the Duetta through ICL, or the simulator."""
     if config.simulated():
         return Simulated()
-    return Unchosen()           # until the control surface is chosen: what is on the PC (planning.md, section 1)
+    return Duetta()
 
 
 def close() -> None:
     """Release what local() holds, once the bridge stopped (labt's Host calls it): a one-client API's connection
-    (instront: Bluehill's, held by the bridge's helper, kept every other client out). TEMPLATE: close the connection
-    local() keeps; nothing to do for the simulator."""
+    (instront: Bluehill's). duettat keeps no connection to ICL between calls: nothing to close."""
 
 
 def connect() -> Instrument:
-    """The instrument for the CLI, the MCP server and the runner. TEMPLATE: `local()` when EzSpec answers from
-    any session (an SDK); else an Instrument whose methods call the bridge (bridge.Link().call(verb, args))."""
+    """The instrument for the CLI, the MCP server and the runner: `local()`, since ICL answers from any session
+    (TESTING.md R4)."""
     return local()

@@ -46,9 +46,8 @@ class Panel:
         """the Duetta now, as [label, text] rows, from the bridge's heartbeat: its `instrument` is what bridge.info
         found. **Never a call to the instrument here** (nor a verb, nor the network): view() runs on the window's
         thread every second, in the process that also serves the bridge; ftirt 2026.12.11.48 asked OMNIC from here and
-        slowed the whole desktop, and a verb would wait behind a running one. TEMPLATE: what a person at the PC needs
-        to see of the instrument (its software reachable, busy, a dialog it shows...): bridge.info puts it in the
-        heartbeat (cheaply: what the last verb found), and this shows it."""
+        slowed the whole desktop, and a verb would wait behind a running one. The Duetta's state comes from the
+        bridge's watcher (bridge.watch: ICL's status every few seconds)."""
         from lab_translator.bridge import Client
         c = Client("duettat", config.bridge_dir())
         hb = c.heartbeat()
@@ -63,6 +62,14 @@ class Panel:
         note = as_of_note(hb)
         if note:
             rows[0][1] += f" ({note})"
+        for label, key in (("ICL", "state"), ("lamp", "lamp"), ("sample lid", "lid"), ("holder", "sample_holder"),
+                           ("excitation", "excitation_nm")):                   # the Duetta's own words (ICL)
+            if inst.get(key) not in (None, ""):
+                rows.append([label, f"{inst[key]:g} nm" if key == "excitation_nm" and isinstance(inst[key], float)
+                             else str(inst[key])])
+        t = (inst.get("live") or {}).get("ccd_temperature_c")
+        if isinstance(t, (int, float)):
+            rows.append(["CCD", f"{t:g} °C"])
         for d in inst.get("dialogs") or []:          # nothing that changes the instrument runs while one is open
             rows.append(["EzSpec shows", f"{d!r}: close it to go on"])
         return rows

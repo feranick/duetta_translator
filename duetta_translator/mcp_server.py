@@ -21,8 +21,12 @@ except ImportError:  # 1.x
     from mcp.server.fastmcp import FastMCP as _Server
     from mcp.server.fastmcp.exceptions import ToolError
 
-# TEMPLATE: what the Duetta does, the kinds, and anything the chat's LLM must never do on this instrument.
-INSTRUCTIONS = """duettat runs studies on the Duetta (Duetta).
+# What the Duetta is, the kinds, and what a chat must never do on it (GUIDE.md section 6: keep the reporting rules).
+INSTRUCTIONS = """duettat runs studies on the Duetta, HORIBA's fluorescence and absorbance spectrometer, through
+EzSpec's instrument control (ICL). This version only reads: `reading` (the Duetta's state now) and `wait`; it sets,
+moves and measures nothing yet. EzSpec must be open in its acquisition window at the PC: when it is not, `instrument`
+says so, and a person at the PC opens it (you cannot). The lamp is on whenever the Duetta is powered: never suggest
+switching it.
 
 Only these tools reach the instrument. Never use scripts, shell commands, UI automation or the instrument's own
 files yourself: they bypass duettat's checks and the operator. If no tool does it, say so; do not look for a way.
@@ -32,10 +36,10 @@ Workflow: study_format once; instrument (report its warnings, such as a dialog o
 order they run: they may reach duettat sorted alphabetically); study_status(request, wait_s=40) until it ends.
 
 Reporting: what the tools returned, and nothing presented as more than that (instront, at the PC, 2026-12-12).
-- Values in the unit EzSpec shows (returned with each value), as on its screen; a conversion only beside it,
+- Values in the units returned (nm, °C) and in ICL's words ("Open", "Closed", "Idle"); a conversion only beside it,
   never in its place.
-- An error: EzSpec's own words, as returned. duettat does not know its cause: do not guess one, and say it
-  is not known.
+- An error: ICL's or EzSpec's own words, as returned. duettat does not know its cause: do not guess one, and say
+  it is not known.
 - What to do in EzSpec: only what duettat's answers say (a refusal's text, a warning). Its menus, procedures
   and settings are not known to duettat: anything you add is your suggestion, said as such, never as an instruction.
 - left_changed in a result: what still differs on the Duetta from before the request (the software's own stop may
@@ -44,7 +48,7 @@ Reporting: what the tools returned, and nothing presented as more than that (ins
   last among them), the full data in the request's results on the instrument PC: never present them as every value,
   nor compute a result from them as if complete.
 
-The go-ahead: some kinds need a person to allow them first. When study_status shows awaiting_confirmation, show its
+The go-ahead (none of this version's kinds needs one): kinds that change the Duetta need a person to allow them first. When study_status shows awaiting_confirmation, show its
 question word for word and say where it can be answered (answer_in). Call confirm only with the person's own
 answer, never your own, and only if answer_in lists the chat. STOP: cancel, at once, whenever the person asks;
 never ask "are you sure" first.
@@ -96,7 +100,7 @@ def wait_cap(limit: float) -> float:
 @tool
 def study_format(kind: str = "") -> dict:
     """The study format (the kinds, their keys and an example of each), this account's limits, which kinds need a
-    person's go-ahead, and duettat's status. Optional kind (e.g. 'wait' or 'wait,move') returns only those
+    person's go-ahead, and duettat's status. Optional kind (e.g. 'reading' or 'reading,wait') returns only those
     kinds. Read it first."""
     return api.study_format(kind=kind or None)
 

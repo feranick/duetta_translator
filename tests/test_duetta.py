@@ -1,0 +1,71 @@
+"""instrument.Duetta: the Duetta through ICL, read only, against a fake ICL with ICL's own answers (tests/fake_icl)."""
+import socket
+
+import pytest
+
+from duetta_translator import api, instrument
+from fake_icl import INITIALIZING, READY, FakeIcl
+
+
+@pytest.fixture
+def icl(monkeypatch):
+    """A fake ICL with the given answers, and duettat off the simulator reaching it."""
+    made = []
+
+    def start(answers):
+        f = FakeIcl(answers=answers)
+        made.append(f)
+        monkeypatch.setenv("DUETTAT_MODE", "instrument")
+        monkeypatch.setattr(instrument, "local", lambda: instrument.Duetta(port=f.port, timeout_s=2))
+        return f
+    yield start
+    for f in made:
+        f.close()
+
+
+def test_status_in_icl_s_words(icl):
+    f = icl(READY)
+    st = instrument.local().status()
+    assert st["reachable"] and st["ready"] and st["state"] == "Idle"
+    assert (st["excitation_nm"], st["excitation_bandpass"], st["lamp"], st["lid"], st["excitation_shutter"]) == (
+        350.0, "5", "On", "Closed", "Closed")
+    assert st["sample_holder"] == "Standard Single Cuvette Holder (type 1)" and st["live"]["ccd_temperature_c"] == 5.09
+    assert set(f.seen) == {"inst_getInstState", "inst_status"}                 # read only
+
+
+def test_snapshot_adds_the_configuration(icl):
+    f = icl(READY)
+    snap = instrument.local().snapshot()
+    assert snap["configuration"]["ex_lamp"]["total_on_hours"] == "235.9"
+    assert snap["configuration"]["ex_filterwheel"]["position_list"] == "Closed,410LP,525LP,Closed,Open"
+    assert snap["order_sorting_crossovers_nm"] == [700.0, 440.0] and snap["icl_version"].startswith("1.0.0.0")
+    assert all(c.startswith(("inst_get", "inst_status", "inst_configuration", "get ")) for c in f.seen)
+
+
+def test_initializing_is_not_ready_and_inst_status_is_not_asked(icl):
+    f = icl(INITIALIZING)
+    st = instrument.local().status()
+    assert st["reachable"] and not st["ready"] and "Initializing" in st["why"]
+    assert f.seen == ["inst_getInstState"]
+
+
+def test_ezspec_closed_says_what_to_open(monkeypatch):
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    port = s.getsockname()[1]
+    s.close()
+    st = instrument.Duetta(port=port, timeout_s=1).status()
+    assert not st["reachable"] and "EzSpec" in st["why"] and "click EZ" in st["why"]
+
+
+def test_a_reading_from_a_request(icl, monkeypatch):
+    icl(READY)
+    from duetta_translator import profile
+    monkeypatch.setattr(profile, "load", lambda: {**profile.DEFAULTS, "reviewed": True})
+    r = api.run_studies({"now": {"kind": "reading"}}, wait_s=0, inline=True)
+    from conftest import until
+    st = until(lambda: (lambda s: s if s["state"] in ("finished", "failed", "refused", "stopped") else None)(
+        api.study_status(r["request"])))
+    assert st["state"] == "finished", st
+    res = st["results"]["now"]
+    assert res["lamp"] == "On" and res["excitation_nm"] == 350.0 and "parts" not in res

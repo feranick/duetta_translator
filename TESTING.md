@@ -35,9 +35,35 @@ L0 with 2026.12.15.5 (2026-12-15): `put log_commands 1` answered "Error: Unknown
 | R4 | From the Mac, while EzSpec runs: `ssh <user>@<pc> duettat icl inst_getInstState "get node_version"` | ICL answers over SSH (another Windows session): duettat needs no bridge in the desktop session for ICL | no |
 | R5 | EzSpec closed, the Duetta still on: `duettat probe` | record: is `icl.exe` still running (does ICL outlive EzSpec)? is the Duetta present in Windows? | no |
 
+**R3 (10:47-10:59)**: EzSpec's absorbance run (Sample A, water) with `log_commands` 1: no command lines anywhere
+(planning.md section 1, "The command stream"); ICL's session logs found in `C:\ProgramData\HORIBA
+Scientific\EzSpec\icl_logs`. **R3b passed** (2026.12.16.1, 11:12): `duettat icl-check`, ICL Idle before and after,
+every reply code 0; `inst_appendAcqSet` answered 28, 8, 8 (the parameters taken, the method index aside);
+`inst_checkAcq` answered 4779, 251, 0 (ms, points, 0); ICL's log: Method Index 0, `UID_MOTOR_MONO` 800/698/438,
+`UID_MOTOR_EXC_FW` 3/2/5, `UID_MOTOR_EXC_SLIT` 4, scan counts 51/130/70, 4.7798 s: EzSpec's run's own. ICL's session
+log restarted at 11:01:53 (EzSpec restarted? to ask).
+**R4 passed** (11:26): `ssh <user>@<pc> duettat icl inst_getInstState` from the Mac answered "Idle": ICL is reached from an SSH session (another Windows session), so duettat needs no bridge in the desktop session for ICL. ("X11 forwarding request failed": the Mac's ssh asking for X11; `ssh -x` silences it.)
+**R5** (11:27): EzSpec's main window closed, its launcher still open, the Duetta on: only `launcher.exe` runs; **ICL is gone** (25000 refused); both USB devices present. ICL lives as long as EzSpec's acquisition window (`developermode.exe`). The 11:01:53 ICL session: EzSpec's acquisition window opened again (a method saved at 11:02:42), not duettat's setup.
+EzSpec closed altogether (11:28): no HORIBA process; ICL refused; the Duetta and its CCD still present on USB (Status OK): the hardware is there whenever something starts `icl.exe`.
+
 **R1 passed** (2026.12.15.6, 2026-12-16 10:38). While initializing (10:37): `inst_isConnected` 1,
 `inst_getHdwInitState` 1, `inst_getInstState` "Initializing", `inst_status` refused (-127, "Error Inst Event/Command
 Not Handled"), `inst_configuration` silent beyond 3 s. Initialized: `inst_getHdwInitState` 2, state "Idle",
 `inst_status` the live state as XML (below), `inst_configuration` the same XML as a run's `acq.HardwareConfig`
 (lamp 235.9 h, 103 starts), `lmb_lampStatus` 1, `spg_nFound` 1, `spg_version` "Elite Ver 3.005.4", `spg_pi` 14,
 `spg_gain` 1, `spg_canAvg` 1, `spg_fitParams` the CCD's coefficients, `inst_forceLmbV` 255; both USB devices present.
+
+## Phase 2: the read-only version from the chat (2026.12.16.2)
+
+First, once, at the PC: `duettat profile show`, then `duettat profile set reviewed true` (a request on the instrument
+is refused until a person has reviewed the profile).
+
+| Test | Steps | Passed if | Remote? |
+|---|---|---|---|
+| C1 | EzSpec in its acquisition window, the Duetta initialized: `duettat instrument`, at the PC and over SSH from the Mac | reachable, ready, ICL "Idle", the excitation, band passes, filters, shutters, lamp, lid, holder and CCD temperature as EzSpec's View > Status shows them | no |
+| C2 | `duettat run examples\studies.json` (a `reading` and a 1 s `wait`), then `duettat study-status <id> --wait 20` | finished; the reading's values as C1's | no |
+| C3 | The Claude app on the Mac with `duettat connect`'s entry: "What is the Duetta's state?" | it calls `instrument` or runs a `reading`; it reports ICL's words and units, adds no cause and no step in EzSpec of its own | no |
+| C4 | Close EzSpec's acquisition window; C1 and C3 again | not reachable, the reason says to open EzSpec and click EZ; the chat says so and does not suggest a way around | no |
+| C5 | Reopen EzSpec, click EZ; `duettat instrument` during its initialization, then after | "Initializing": not ready, waiting for Idle; then ready | no |
+| C6 | `duettat run` a `diagnostics` (the admin's) | the configuration (lamp hours, filter lists, the CCD's coefficients), ICL's version, the crossovers 700 and 440, the error log | no |
+| C7 | The session window (Start > duettat > duettat session) with EzSpec open | its rows: ICL Idle, lamp On, lid Closed, the holder, the excitation, the CCD temperature, refreshed every few seconds; opening the lid shows Open | someone for the lid |

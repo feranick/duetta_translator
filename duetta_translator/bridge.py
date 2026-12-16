@@ -71,9 +71,7 @@ WATCH_S = 5.0                   # how often the watcher reads the instrument whi
 
 def watch() -> dict:
     """What the session window shows of the instrument, read every WATCH_S by labt's watcher on its own thread,
-    only while no verb runs (instront's Watch). TEMPLATE: the values a person at the PC watches (the software's
-    state, live readings with their units); a verb that reads them anyway publishes them (ctx.publish), so the window
-    stays live during a request."""
+    only while no verb runs (instront's Watch): the Duetta's state through ICL (instrument.Duetta.status)."""
     from . import instrument
     return instrument.local().status()
 
@@ -81,10 +79,10 @@ def watch() -> dict:
 def info() -> dict:
     """How the instrument is, for the heartbeat every few seconds; the session window shows it (session.Panel.rows,
     which never calls the instrument itself). Never a verb: it would wait behind a running one and leave the heartbeat
-    stale. TEMPLATE: what the last verb found (kept by the verbs), or a check that cannot block."""
+    stale."""
     if config.simulated():
         return {"reachable": True, "why": "simulated", "dialogs": dialogs()}
-    return {"reachable": None, "why": "not checked by the bridge yet (TEMPLATE: bridge.info)", "dialogs": dialogs()}
+    return {"dialogs": dialogs()}         # the watcher's reading (watch(): ICL's status every WATCH_S) says the rest
 
 
 def make(sim: bool | None = None, kind: str = "console"):

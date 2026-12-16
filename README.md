@@ -6,9 +6,11 @@ anything moves, and reports what it read back. On a shared facility PC it runs o
 account's limits, usage, sessions paired from the user's own computer, the admin page.
 
 The Duetta is HORIBA's fluorescence and absorbance spectrometer (UV-Vis-NIR absorbance 250-1000 nm, fluorescence
-emission 250-1100 nm on a cooled CCD, EEMs), run by HORIBA's EzSpec. **Today** duettat runs on the simulator and,
-on the instrument PC, reports what is installed there (`duettat probe`): its control surface is being chosen
-(`planning.md`, section 1). It does not yet measure, set or move anything on the Duetta.
+emission 250-1100 nm on a cooled CCD, EEMs), run by HORIBA's EzSpec. duettat talks to the instrument control server
+EzSpec starts (ICL, TCP 25000), beside EzSpec: EzSpec must be open in its acquisition window at the PC. **Today**
+duettat reads the Duetta (`reading`: its state; the admin's `diagnostics`: everything readable) and loads and checks
+an absorbance acquisition's setup without running it (`duettat icl-check`). It does not yet measure, set or move
+anything (`planning.md`).
 
 ## Install (development)
 

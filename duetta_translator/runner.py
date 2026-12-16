@@ -7,7 +7,7 @@ it ended, put the set-up back, read everything again and report what still diffe
 the software's own stop may change more than duettat set: ftirt's open Collect window, its range left at 5500), let
 go of the instrument and write the end (state.json, the usage line). The heartbeat (runner.json) says it is alive.
 
-TEMPLATE: the studies' own work is `KIND_RUNNERS`; keep a study's result to what was read back from the instrument.
+The studies' own work is `KIND_RUNNERS`; a study's result is what was read back from the instrument.
 """
 from __future__ import annotations
 
@@ -37,8 +37,12 @@ def _wait(inst, study, stopped) -> dict:
     return inst.wait(study["seconds"], stopped)
 
 
-def _move(inst, study, stopped) -> dict:
-    return inst.move(study["to_mm"], stopped)
+def _reading(inst, study, stopped) -> dict:
+    """The Duetta's state now (Instrument.status): read only."""
+    st = inst.status()
+    if not st.get("reachable"):
+        raise RuntimeError(st.get("why") or "the Duetta is not reachable")
+    return {k: v for k, v in st.items() if k not in ("parts", "simulated")}
 
 
 def _diagnostics(inst, study, stopped) -> dict:
@@ -46,7 +50,7 @@ def _diagnostics(inst, study, stopped) -> dict:
     return {"snapshot": inst.snapshot(), "dialogs": inst.dialogs()}
 
 
-KIND_RUNNERS = {"wait": _wait, "move": _move, "diagnostics": _diagnostics}       # TEMPLATE: one function per kind
+KIND_RUNNERS = {"reading": _reading, "wait": _wait, "diagnostics": _diagnostics}
 
 
 def _heartbeat(f: Path, done: threading.Event) -> None:

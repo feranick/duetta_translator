@@ -18,33 +18,31 @@ def lasting(seconds: float) -> dict:
 
 QUICK = lasting(0.1)                    # ends at once; its kind is among studies.DEFAULT_KINDS
 
-# A study that needs the go-ahead (its kind in studies.GO_AHEAD_KINDS, not in DEFAULT_KINDS), and the words its
-# question names. SETS: what it sets that the runner puts back afterwards (the key in its result and in `restored`,
-# the value it sets, the value put back); None where a go-ahead kind sets what is meant to stay (instront): the
-# put-back test then skips, and the go-ahead's own tests still run.
-GO_AHEAD = {"kind": "move", "to_mm": 1.5}
-GO_AHEAD_ASKS = "1.5 mm"                # in the go-ahead's question
-SETS = ("position_mm", 1.5, 0.0)
+# A study that needs the go-ahead, and what it sets: none in this read-only version (duettat sets nothing yet): the
+# go-ahead's own tests skip, naming GO_AHEAD.
+GO_AHEAD = None
+GO_AHEAD_ASKS = None
+SETS = None
 
 # Studies of its kinds refused, each with a part of what the refusal says (an unknown kind is tested anyway).
 INVALID = [({"kind": "wait", "seconds": 0}, "seconds"),
-           ({"kind": "move", "to_mm": 99}, "to_mm 99 is beyond"),
+           ({"kind": "reading", "nm": 500}, "unknown keys nm"),
            ({"kind": "wait", "seconds": 1, "speed": 2}, "unknown keys speed")]
 
 # Every number a chat can send, as (a study, its field): NaN and Infinity must be refused in each.
-NUMBERS = [(QUICK, "seconds"), (GO_AHEAD, "to_mm")]
+NUMBERS = [(QUICK, "seconds")]
 
 # A limit set both by the profile (limits.<name>) and by the facility admin (a user's limits): a study within it, one
 # beyond it (but within the profile's default), and a part of the refusal.
-LIMIT = {"name": "move_max_mm", "value": 1, "within": {"kind": "move", "to_mm": 1},
-         "beyond": {"kind": "move", "to_mm": 2}, "says": "1 mm"}
+LIMIT = {"name": "study_minutes_max", "value": 1, "within": {"kind": "wait", "seconds": 30},
+         "beyond": {"kind": "wait", "seconds": 90}, "says": "(1 min)"}
 
-# The simulator (instrument.Simulated).
-READING = ("position_mm", 0.25)         # a value status() and snapshot() report, as sim() sets it
+# The simulator (instrument.Simulated): a value status() and snapshot() report, as sim() sets it (ICL's words).
+READING = ("lid", "Open")
 # sim() settings under which a STOP changes something the runner never set (ftirt: OMNIC's stop left its Collect
 # window open), and the left_changed the request then reports.
-STOP_LEAVES = ({"sim_stop_leaves": {"collect_window": "open"}, "collect_window": "closed"},
-               {"collect_window": ["closed", "open"]})
+STOP_LEAVES = ({"sim_stop_leaves": {"excitation_shutter": "Open"}, "excitation_shutter": "Closed"},
+               {"excitation_shutter": ["Closed", "Open"]})
 HEAVY = ("numpy", "scipy")              # modules duettat-mcp must start without (with duetta_translator.instrument)
 
 

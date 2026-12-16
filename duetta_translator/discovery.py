@@ -1,8 +1,7 @@
 """discovery.py: what on the instrument PC could drive the Duetta, read only (planning.md, section 1).
 
-Until the control surface is chosen, `instrument.local()` on the PC is `instrument.Unchosen`, whose snapshot is this
-inventory: `duettat probe` (and the admin's `diagnostics`) report it from the first setup, so the first visit to the
-PC is "install, run `duettat probe`, paste the output" (NEW_TRANSLATOR.md, step 8).
+When ICL does not answer, `instrument.Duetta.snapshot()` (so `duettat probe` and the admin's `diagnostics`) adds this
+inventory: what runs on the PC, EzSpec's install, the Duetta's USB devices, and ICL's own answers when it is there.
 
 What it looks for (planning.md, section 1: EzSpec 1.4.3's installer, its icl.exe and ibl.dll, read 2026-12-15):
 - EzSpec's install (Program Files, ProgramData: `HORIBA Scientific\\EzSpec\\instrument\\id.txt` beside the backup of

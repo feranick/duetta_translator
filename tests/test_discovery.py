@@ -1,4 +1,4 @@
-"""discovery.py and instrument.Unchosen: what `duettat probe` reports on the PC before the control surface is chosen."""
+"""discovery.py: what `duettat probe` reports of the PC, and of ICL when it answers."""
 import socket
 import threading
 
@@ -72,21 +72,6 @@ def test_inventory_asks_icl_and_keeps_each_part_apart(fake_icl, monkeypatch):
     assert inv["usb"] == {"error": "RuntimeError: no PowerShell"}        # one part failing ...
     assert inv["icl"]["answered"]                                          # ... the others still reported
     assert isinstance(inv["processes"], list)
-
-
-def test_off_the_simulator_local_is_unchosen_read_only(monkeypatch):
-    monkeypatch.setenv("DUETTAT_MODE", "instrument")
-    monkeypatch.setattr(discovery, "inventory", lambda: {"platform": "test"})
-    inst = instrument.local()
-    assert isinstance(inst, instrument.Unchosen)
-    st = inst.status()
-    assert st["reachable"] is False and "planning.md" in st["why"] and "ezspec_running" in st
-    snap = inst.snapshot()
-    assert snap["pc"] == {"platform": "test"} and snap["reachable"] is False
-    for verb, args in (("wait", (1, lambda: False)), ("move", (1.0, lambda: False))):
-        with pytest.raises(RuntimeError, match="does not drive the Duetta yet"):
-            getattr(inst, verb)(*args)
-    assert "pc.*" in inst.VOLATILE                                        # pids and ports: never "left changed"
 
 
 def test_processes_leave_out_duettat_itself():

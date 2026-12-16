@@ -18,11 +18,10 @@ from lab_translator.instrument import Instrument, Limit
 
 from . import __version__, config, profile, studies
 
-# TEMPLATE: each limit an admin may lower per account: its policy key, label, unit, and where the instrument's own
+# Each limit an admin may lower per account: its policy key, label, unit, and where the instrument's own
 # maximum is in the profile's "limits".
 LIMITS = [
     Limit("study_minutes_max", "longest study", "min", "study_minutes_max"),
-    Limit("move_max_mm", "farthest move", "mm", "move_max_mm"),
 ]
 
 
@@ -40,8 +39,7 @@ def _cancel(request: str, by: str) -> dict:
 
 
 def _reach() -> dict:
-    """Can this account reach the Duetta? TEMPLATE: what stands between a session and the instrument (its software
-    running, a connection)."""
+    """Can this account reach the Duetta? ICL must answer: EzSpec's acquisition window open at the PC."""
     from . import instrument
     try:
         st = instrument.connect().status()

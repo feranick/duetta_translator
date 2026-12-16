@@ -12,13 +12,12 @@ from lab_translator import store
 
 from . import config
 
-# TEMPLATE: the instrument's own limits and choices. Each limit here that labt's facility policy may lower is a
+# The instrument's own limits and choices (the measuring kinds' come with them). Each limit here that labt's facility policy may lower is a
 # Limit in facility.py (its key, label, unit and this path in the profile).
 DEFAULTS = {
     "reviewed": False,                   # a person checked these values against the instrument
     "limits": {
         "study_minutes_max": 10.0,       # the longest study
-        "move_max_mm": 5.0,              # TEMPLATE: the farthest the placeholder `move` goes (an axis, a stage)
     },
     "operator": {
         "chat_answers": False,           # the go-ahead may be answered in the chat (confirm): a person turns it on
@@ -44,7 +43,7 @@ def save(prof: dict) -> None:
 
 
 def set_value(key: str, value) -> dict:
-    """`duettat profile set limits.move_max_mm 2`: one value, by its dotted key (a person's command)."""
+    """`duettat profile set limits.study_minutes_max 5`: one value, by its dotted key (a person's command)."""
     prof = store.read_json(config.profile_path()) or {}
     d = prof
     parts = key.split(".")

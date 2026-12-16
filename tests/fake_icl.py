@@ -27,6 +27,9 @@ OFFLINE = {        # command -> what ICL answered before its prompt
     # ICL's own command log, as it answered (2026.12.15.6, 19:00)
     "set log_commands 1": b"\r\nlog_commands set to: 1\r\n0\r\n",
     "set log_commands 0": b"\r\nlog_commands set to: 0\r\n0\r\n",
+    # the set-up, as ICL answered duettat icl-check (2026-12-16 11:12): the parameters taken; ms, points, 0
+    "inst_acqReset": b"\r\n0\r\n",
+    "inst_checkAcq": b"\r\n4779\r\n251\r\n0\r\n0\r\n",
     "get log_commands": b"\r\n0\r\n0\r\n",
 }
 UNKNOWN = b"\r\nError: Unknown command\r\n-501\r\n"         # as ICL answered `put log_commands 1` (2026-12-15)
@@ -80,3 +83,36 @@ class FakeIcl:
 
     def close(self):
         self.srv.close()
+
+
+# Initialized (2026-12-16 10:38; serials left out: this repository is public): ICL as it answered duettat probe.
+STATUS_XML = (b'<?xml version="1.0" encoding="UTF-8"?>\n<instrument uid="34" version="1.0" acqStatus="Idle" '
+              b'lastHdwInitResult="Success">\n    <ex_monochromator uid="2" position="350"/>\n'
+              b'    <ex_polarizer uid="5" position="Open"/>\n    <em_polarizer_1 uid="6" position="Open"/>\n'
+              b'    <ex_filterwheel uid="8" position="Open"/>\n    <em_filterwheel_1 uid="9" position="Open"/>\n'
+              b'    <ex_bandwidth uid="11" position="5"/>\n    <em_bandwidth_1 uid="12" position="1"/>\n'
+              b'    <abs uid="29" position="0"/>\n    <ref uid="28" position="0"/>\n    <aux uid="30" position="0"/>\n'
+              b'    <ex_shutter uid="14" position="Closed"/>\n    <em_shutter_1 uid="15" position="Closed"/>\n'
+              b'    <ex_lamp uid="1" position="On" timeout="0" door="Closed"/>\n'
+              b'    <lmb uid="31" currentStatus="0x0" currentPoint="1" currentSet="0" currentRepeat="0"/>\n'
+              b'    <sample_plate uid="22" serial_number="x-SS" plate_type="1"/>\n'
+              b'    <sample_lid uid="23" lidState="Closed"/>\n    <ccd uid="27" temperature="5.09"/>\n</instrument>\n')
+CONFIG_XML = (b'<?xml version="1.0" encoding="UTF-8"?>\n<instrument uid="34" version="1.0" acqStatus="Idle" '
+              b'lastHdwInitResult="Success">\n'
+              b'    <ex_monochromator uid="2" low_limit="-500" high_limit="1600" grating="true" resolution="0.1"/>\n'
+              b'    <em_monochormator_1 uid="3" low_limit="222.602" high_limit="1120.83" grating="false"/>\n'
+              b'    <ex_filterwheel uid="8" position_list="Closed,410LP,525LP,Closed,Open"/>\n'
+              b'    <ex_lamp uid="1" serial_number="LampDescripton               " total_on_hours="235.9" '
+              b'max_hours="10000" start_count="103"/>\n'
+              b'    <ccd uid="27" info="x" coefficients="1120.83,-0.328743,-5.87034e-05,2.41194e-09,0" '
+              b'firmware_version="Elite Ver 3.005.4  DFLTE"/>\n</instrument>\n')
+READY = {**OFFLINE,
+         "inst_isConnected": b"\r\n1\r\n0\r\n", "inst_getHdwInitState": b"\r\n2\r\n0\r\n",
+         "inst_getInstState": b"\r\nIdle\r\n0\r\n",
+         "inst_status": b"\r\n" + STATUS_XML + b"\r\n0\r\n",
+         "inst_configuration": b"\r\n" + CONFIG_XML + b"\r\n0\r\n",
+         "inst_getErrorLog": b"\r\n0\r\n", "lmb_lampStatus": b"\r\n1\r\n0\r\n0\r\n",
+         "get inst_osXovers[0]": b"\r\n700\r\n0\r\n", "get inst_osXovers[1]": b"\r\n440\r\n0\r\n",
+         "get node_version": b"\r\n1.0.0.0 - Built Apr 21 2023-13:54:32\r\n0\r\n"}
+INITIALIZING = {**OFFLINE, "inst_getInstState": b"\r\nInitializing\r\n0\r\n",
+                "inst_status": b"\r\n\r\n[E]: Error Inst Event/Command Not Handled\r\n-127\r\n"}
