@@ -25,6 +25,7 @@ simulator: at step 6.3, with the setup.
 
 **For labt** (its next version): the port table in `NEW_TRANSLATOR.md` step 2 lacks 8943 (psat) and 8953 (duettat).
 `<tool> connect` (labt's `winsetup.connect`) prints the full-python entry unless `--on-path` is given, even when it runs from the installed setup whose `bin` is on the machine's PATH; the installer's `connect.txt` and the other translators' entries use `<tool>-mcp` (2026-12-16, C3: Nicola's ftirt entry vs duettat's). It could default to `<tool>-mcp` when it runs from an installed setup on PATH.
+A chat adds its own links between values (C3, three times: the detectors' 0 µA "expected" with the shutters closed) though the server's instructions and the tool's description both say not to; the only place left is the result itself: a short reporting note in each `instrument` and `study_status` answer, the same for every translator. Not needed for duettat (the clause was true and hedged); asked of labt (2026-12-16).
 
 **Step 6, next** (Nicola): the first tag (2026.12.15.1) builds the setup; at the PC as Administrator: the setup, Start >
 duettat > duettat session, `duettat connect` for the Claude app's entry, the examples from the chat with

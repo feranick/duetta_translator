@@ -104,3 +104,19 @@ passes, Sample tray, detectors in µA, CCD in °C), the values as C1's, the 11:5
 reference and absorbance detectors both read 0 µA, which is what you'd expect with the shutters closed", despite
 the server's instructions. 2026.12.16.5 says it where the chat reads it when it answers: in `instrument`'s own
 description. C3 again with 2026.12.16.5.
+
+**C3 passed** (2026.12.16.5, 16:02, a new chat; Nicola's call): EzSpec's names and units throughout (two filter
+wheels on each side, band passes in nm, Sample tray, detectors in µA, CCD 5.04 °C), every value as C1's, the 11:57
+request named. One clause remains, the chat's own: the detectors' 0.0 µA "which you'd expect with the shutters
+closed", despite the server's instructions and `instrument`'s description. Accepted: general physics, said as an
+expectation, true, and it misreports nothing duettat returned; what C3 guards against (a cause of an error, an EzSpec
+step, presented as duettat's) did not happen. The stronger lever (a reporting note inside each result) is labt's:
+`planning.md`.
+
+**C4 passed** (2026.12.16.6, 16:06; EzSpec's acquisition window closed, its start page open): `duettat instrument`
+at the PC: not reachable, not ready, the why "ICL does not answer on 127.0.0.1:25000: EzSpec's acquisition window
+is not open. At the PC: open EzSpec and click EZ ...", busy_with null. The chat: can't be reached, ICL refuses
+connections, so EzSpec's acquisition window isn't open; "go to the PC, open EzSpec and click EZ" (duettat's own
+words), nothing held or queued, the 11:57 request named; no way around suggested. The why said its point twice
+(NOT_OPEN, then ICL's error with its own "EzSpec starts it..."): 2026.12.16.6 gives the system's error once after it
+("... (ConnectionRefusedError: [WinError 10061] ...)").

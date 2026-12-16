@@ -170,7 +170,8 @@ class Duetta(Instrument):
                         "why": f"ICL's state is {state!r}: EzSpec is initializing the Duetta; wait for 'Idle'"}, {}
             st = self._ask("inst_status")["inst_status"]
         except icl.IclError as ex:
-            return {"reachable": False, "ready": False, "why": f"{NOT_OPEN} ({ex})"}, {}
+            c = ex.__cause__ or ex                              # the system's words once (C4: said twice before)
+            return {"reachable": False, "ready": False, "why": f"{NOT_OPEN}. ({type(c).__name__}: {c})"}, {}
         if not st.ok:
             return {"reachable": True, "ready": False, "state": state,
                     "why": "ICL's inst_status: " + "; ".join(st.errors or st.values) + f" (code {st.code})"}, {}
