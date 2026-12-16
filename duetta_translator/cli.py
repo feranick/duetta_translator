@@ -192,6 +192,10 @@ def main(argv=None) -> int:
     p.add_argument("--method-index", type=int, default=0)
     p.add_argument("--check-arg", help="an argument for inst_checkAcq, if ICL asks for one")
     p.add_argument("--port", type=int, default=0)
+    p = sub.add_parser("icl-init", help="ICL's inst_initialize for ICL run alone (EzSpec closed): the motors home")
+    p.add_argument("--yes", action="store_true", help="a person is at the Duetta and the sample lid is closed")
+    p.add_argument("--timeout", type=float, default=120, help="s")
+    p.add_argument("--port", type=int, default=0)
     p = sub.add_parser("connect", help="the Claude app's entry for another computer: duettat-mcp over SSH")
     p.add_argument("--user", help="the account to log in as (default this one)")
     p.add_argument("--host", help="this PC's name as the other computer reaches it (default its full name)")
@@ -231,6 +235,9 @@ def main(argv=None) -> int:
             from . import icl
             return _out(icl.check_absorbance(a.range[0], a.range[1], a.step, a.time, a.bandpass, a.method_index,
                                              a.check_arg, port=a.port or None))
+        if a.cmd == "icl-init":                            # duettat's own (TESTING.md R7)
+            from . import icl
+            return _out(icl.initialize(a.yes, timeout_s=a.timeout, port=a.port or None))
         if a.cmd == "admin":
             return cmd_admin(a)
         if a.cmd == "admin-feed":

@@ -79,7 +79,10 @@ class FakeIcl:
                     if not cmd:
                         continue
                     self.seen.append(cmd)
-                    self._send(c, self.answers.get(cmd, UNKNOWN) + b"cmd: ")
+                    a = self.answers.get(cmd, UNKNOWN)
+                    if isinstance(a, list):                # answers in turn, the last one kept (a state changing)
+                        a = a.pop(0) if len(a) > 1 else a[0]
+                    self._send(c, a + b"cmd: ")
 
     def close(self):
         self.srv.close()

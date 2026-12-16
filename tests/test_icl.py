@@ -172,3 +172,49 @@ def test_never_the_binary_channel():
     # one client only: a connection would take EzSpec's data channel (planning.md "The data path")
     with pytest.raises(icl.IclError, match="binary channel"):
         icl.Client(port=icl.BINARY_PORT)
+
+
+def _state(name):
+    return f"\r\n{name}\r\n0\r\n".encode()
+
+
+def test_init_needs_a_person_and_sends_nothing_without():
+    f = FakeIcl()
+    try:
+        out = icl.initialize(False, port=f.port, ezspec_running=[])
+        assert not out["ok"] and "--yes" in out["errors"][0] and f.seen == []
+    finally:
+        f.close()
+
+
+def test_init_never_beside_ezspec():
+    f = FakeIcl()
+    try:
+        out = icl.initialize(True, port=f.port, ezspec_running=["developermode.exe"])
+        assert not out["ok"] and "EzSpec is open" in out["errors"][0] and f.seen == []
+    finally:
+        f.close()
+
+
+def test_init_only_when_not_initialized():
+    f = FakeIcl({**OFFLINE, "inst_getInstState": _state("Idle")})
+    try:
+        out = icl.initialize(True, port=f.port, ezspec_running=[])
+        assert not out["ok"] and "inst_initialize" not in f.seen
+    finally:
+        f.close()
+
+
+def test_init_follows_the_state_to_idle():
+    # R6 (2026-12-16): ICL alone answered "Unknown" and init state 0
+    f = FakeIcl({**OFFLINE, "inst_getHdwInitState": [b"\r\n0\r\n0\r\n", b"\r\n1\r\n0\r\n"],
+                 "inst_initialize": b"\r\n0\r\n",
+                 "inst_getInstState": [_state("Unknown"), _state("Initializing"), _state("Initializing"),
+                                       _state("Idle")]})
+    try:
+        out = icl.initialize(True, poll_s=0.01, port=f.port, ezspec_running=[])
+        assert out["ok"] and [x["state"] for x in out["states"]] == ["Initializing", "Idle"]
+        assert (out["init_state_before"], out["init_state_after"]) == ("0", "1")
+        assert f.seen.count("inst_initialize") == 1
+    finally:
+        f.close()

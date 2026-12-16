@@ -35,6 +35,7 @@ L0 with 2026.12.15.5 (2026-12-15): `put log_commands 1` answered "Error: Unknown
 | R4 | From the Mac, while EzSpec runs: `ssh <user>@<pc> duettat icl inst_getInstState "get node_version"` | ICL answers over SSH (another Windows session): duettat needs no bridge in the desktop session for ICL | no |
 | R5 | EzSpec closed, the Duetta still on: `duettat probe` | record: is `icl.exe` still running (does ICL outlive EzSpec)? is the Duetta present in Windows? | no |
 | R6 | EzSpec closed (no `icl.exe` running), the Duetta on: start `icl.exe` alone from its folder; `duettat icl inst_isConnected inst_getHdwInitState inst_getInstState "get node_version"`; then stop it (`Stop-Process -Name icl`) before opening EzSpec | record: does ICL run without EzSpec, answer on 25000, see the Duetta (connected? its init state?); nothing moves (no `inst_initialize`: that is the next test, with a person there) | no |
+| R7 | After R6, ICL still alone (EzSpec closed), a person at the Duetta, the sample lid closed: `duettat icl inst_getInstState`, then at the PC `duettat icl-init --yes`, then `inst_getInstState` every few seconds until it is no longer Initializing; then `duettat instrument`; then stop ICL | ICL initializes the Duetta as EzSpec's EZ does (EzSpec's log, 2026-12-16 10:36:32-10:36:53: about 21 s, the motors homing); afterwards Idle and `duettat instrument` as C1 | yes: the motors home |
 
 **R3 (10:47-10:59)**: EzSpec's absorbance run (Sample A, water) with `log_commands` 1: no command lines anywhere
 (planning.md section 1, "The command stream"); ICL's session logs found in `C:\ProgramData\HORIBA
@@ -162,3 +163,8 @@ the session's host: duettat's own requests reach ICL directly (R4), so it stays 
 The session from SSH (2026.12.16.8, 16:26, from the Mac): `ssh -x <user>@<pc> duettat bridge start` "started duettat
 session in this account's desktop session (Running for WIN\ferralis)"; `duettat bridge ping`: ok, round trip
 0.112 s, the bridge 2026.12.16.8 in mode "instrument". NEW_TRANSLATOR.md step 7 done.
+
+**R6 passed** (2026.12.16.11, 16:56; EzSpec closed, `icl.exe` started alone from C:\Program Files\HORIBA
+Scientific\EzSpec with that folder as its working directory): ICL answered on 127.0.0.1:25000 with its usual hello;
+`inst_isConnected` 1 (it sees the Duetta), `inst_getHdwInitState` 0 (not initialized), `inst_getInstState` "Unknown",
+`get node_version` "1.0.0.0 - Built Apr 21 2023-13:54:32". **ICL runs without EzSpec**: option 2 is possible.

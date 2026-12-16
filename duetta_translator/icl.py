@@ -238,3 +238,56 @@ def check_absorbance(start: float, end: float, step: float, integration_s: float
     except IclError as ex:
         return {**out, "ok": False, "errors": [str(ex)]}
     return out
+
+
+EZSPEC_PROGRAMS = ("launcher.exe", "developermode.exe")      # EzSpec's start page and acquisition window
+
+
+def initialize(person_present: bool, timeout_s: float = 120.0, poll_s: float = 2.0, host: str = "127.0.0.1",
+               port: int | None = None, ezspec_running=None) -> dict:
+    """`duettat icl-init`: ICL's `inst_initialize`, the Duetta's initialization as EzSpec's EZ does it (the motors
+    home: TESTING.md R7), for ICL started alone (option 2). Sent only with a person at the Duetta (`--yes`), EzSpec
+    closed (it drives its own ICL: use its EZ there), and ICL not yet initialized ("Unknown"); then ICL's state read
+    every poll_s until it leaves "Initializing" (or timeout_s), each change with its time."""
+    import time
+    if not person_present:
+        return {"ok": False, "errors": ["inst_initialize moves the Duetta's motors: give --yes only with a person at "
+                                        "the Duetta and the sample lid closed"]}
+    if ezspec_running is None:
+        from . import discovery
+        ezspec_running = [p["name"] for p in discovery.processes(ports=False)
+                          if (p.get("name") or "").lower() in EZSPEC_PROGRAMS]
+    if ezspec_running:
+        return {"ok": False, "errors": [f"EzSpec is open ({', '.join(ezspec_running)}): it initializes the Duetta "
+                                        "itself (its EZ); duettat initializes only an ICL it runs alone"]}
+    out = {"ok": True, "address": f"{host}:{port or PORT}", "states": []}
+    try:
+        with Client(host, port or PORT, timeout_s=10.0) as c:
+            before = c.ask("inst_getInstState").value
+            out["state_before"] = before
+            out["init_state_before"] = c.ask("inst_getHdwInitState").value
+            if before != "Unknown":
+                return {**out, "ok": False, "errors": [f"ICL's state is {before!r}, not 'Unknown' (not initialized): "
+                                                       "nothing sent"]}
+            r = c.ask("inst_initialize")
+            out["reply"] = {**r.said(), "raw": r.raw}
+            if not r.ok:
+                return {**out, "ok": False}
+            t0, last = time.monotonic(), None
+            while True:
+                state = c.ask("inst_getInstState").value
+                if state != last:
+                    out["states"].append({"s": round(time.monotonic() - t0, 1), "state": state})
+                    last = state
+                if state not in ("Initializing", "Unknown"):
+                    break
+                if time.monotonic() - t0 > timeout_s:
+                    out["ok"] = False
+                    out.setdefault("errors", []).append(f"still {state!r} after {timeout_s:g} s")
+                    break
+                time.sleep(poll_s)
+            out["init_state_after"] = c.ask("inst_getHdwInitState").value
+            out["ok"] = out["ok"] and last == "Idle"
+    except IclError as ex:
+        return {**out, "ok": False, "errors": [str(ex)]}
+    return out
