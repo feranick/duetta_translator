@@ -133,7 +133,7 @@ ICL's **`inst_status`** is the instrument's live state, as XML, one element per 
       <ccd uid="27" temperature="5.09"/>
     </instrument>
 
-(the band passes in nm, the CCD in °C; `em_bandwidth_1` 1 with no emission slit to move: to understand.)
+(EzSpec's Current Status of Duetta, 11:49, names them: `ex_polarizer` is its "Ex. Filter Wheel2" and `em_polarizer_1` its "Em.Filter Wheel2" (their positions: ND 0.5, ND 1, Closed); `ex_bandwidth`, `em_bandwidth_1` the excitation and emission band passes in nm (emission 1 nm here); `ref`, `abs` the reference and absorbance detectors in µA; the CCD in °C. duettat reports them under EzSpec's names.)
 **`inst_configuration`** is the XML of a run's `acq.HardwareConfig` (above). While initializing, `inst_getInstState`
 says "Initializing", `inst_getHdwInitState` 1 (2 once done), `inst_status` is refused (-127) and
 `inst_configuration` does not answer within 3 s: **duettat waits for "Idle" before anything else**, and allows

@@ -22,9 +22,10 @@ CUT_IN_CHAT = "all"
 
 FORMAT = {
     "kinds": {
-        "reading": {"(no keys)": "the Duetta's state now, as ICL (EzSpec's instrument control) gives it: ICL's state, the "
-                                 "excitation monochromator (nm), band passes, filters, polarizers, shutters, the lamp and "
-                                 "its door, the sample lid and holder, the CCD's temperature (°C)",
+        "reading": {"(no keys)": "the Duetta's state now, under EzSpec's names (its Current Status of Duetta): the "
+                                 "lamp, the excitation wavelength (nm), the excitation and emission filter wheels 1 and "
+                                 "2, the shutters, the band passes (nm), the sample tray, the reference and absorbance "
+                                 "detectors (µA), the CCD's temperature (°C), the lid, and ICL's state",
                     "example": {"kind": "reading"}},
         "wait": {"seconds": "how long (0.1 to the profile's study_minutes_max); nothing is sent to the Duetta",
                  "example": {"kind": "wait", "seconds": 2}},
@@ -33,7 +34,7 @@ FORMAT = {
     },
     "conventions": ("A request is {name: study}; studies run in `order` (run_studies' list of the names), else in "
                     "the order the names arrive, which on the way from a chat may be sorted alphabetically (ftirt, "
-                    "2026-12-11): give order whenever it matters. Units: s, nm, °C."),
+                    "2026-12-11): give order whenever it matters. Units: s, nm, µA, °C."),
 }
 
 

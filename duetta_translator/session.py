@@ -62,10 +62,10 @@ class Panel:
         note = as_of_note(hb)
         if note:
             rows[0][1] += f" ({note})"
-        for label, key in (("ICL", "state"), ("lamp", "lamp"), ("sample lid", "lid"), ("holder", "sample_holder"),
-                           ("excitation", "excitation_nm")):                   # the Duetta's own words (ICL)
+        for label, key in (("ICL", "state"), ("Lamp", "lamp"), ("Sample lid", "lid"), ("Sample Tray", "sample_tray"),
+                           ("Excitation wavelength", "excitation_wavelength_nm")):    # EzSpec's names
             if inst.get(key) not in (None, ""):
-                rows.append([label, f"{inst[key]:g} nm" if key == "excitation_nm" and isinstance(inst[key], float)
+                rows.append([label, f"{inst[key]:g} nm" if key.endswith("_nm") and isinstance(inst[key], float)
                              else str(inst[key])])
         t = (inst.get("live") or {}).get("ccd_temperature_c")
         if isinstance(t, (int, float)):

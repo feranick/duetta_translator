@@ -67,3 +67,12 @@ is refused until a person has reviewed the profile).
 | C5 | Reopen EzSpec, click EZ; `duettat instrument` during its initialization, then after | "Initializing": not ready, waiting for Idle; then ready | no |
 | C6 | `duettat run` a `diagnostics` (the admin's) | the configuration (lamp hours, filter lists, the CCD's coefficients), ICL's version, the crossovers 700 and 440, the error log | no |
 | C7 | The session window (Start > duettat > duettat session) with EzSpec open | its rows: ICL Idle, lamp On, lid Closed, the holder, the excitation, the CCD temperature, refreshed every few seconds; opening the lid shows Open | someone for the lid |
+
+**C1 passed** (2026.12.16.2, 11:47-11:49): `duettat instrument` at the PC and over SSH from the Mac (`ssh -x
+<user>@<pc> duettat instrument`): reachable, ready, "Idle", the same values both ways (the CCD 5.07 and 5.09 °C:
+live). Against EzSpec's **Current Status of Duetta** (ACQUIRE, Data & Info > Status; greyed out in View on Method
+Setup): Lamp On, Excitation wavelength 350 nm, Ex. Filter Wheel1 Open, **Ex. Filter Wheel2 Open (ICL's
+`ex_polarizer`)**, Ex. Shutter and Em. Shutter Closed, Excitation band pass 5 nm, Ref. Detector 0 µA, Abs. Detector
+0 µA, Sample Tray "Standard Sin..." (Method Setup: "Standard Single Cuvette Holder"), Em.Filter Wheel1 Open,
+**Em.Filter Wheel2 Open (ICL's `em_polarizer_1`)**, Emission band pass 1 nm: every value as duettat's. 2026.12.16.3
+names them as EzSpec does, band passes in nm, the detectors in µA.

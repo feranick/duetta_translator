@@ -27,9 +27,13 @@ def test_status_in_icl_s_words(icl):
     f = icl(READY)
     st = instrument.local().status()
     assert st["reachable"] and st["ready"] and st["state"] == "Idle"
-    assert (st["excitation_nm"], st["excitation_bandpass"], st["lamp"], st["lid"], st["excitation_shutter"]) == (
-        350.0, "5", "On", "Closed", "Closed")
-    assert st["sample_holder"] == "Standard Single Cuvette Holder (type 1)" and st["live"]["ccd_temperature_c"] == 5.09
+    # as EzSpec's Current Status of Duetta showed them (2026-12-16 11:49)
+    assert (st["lamp"], st["excitation_wavelength_nm"], st["ex_filter_wheel_1"], st["ex_filter_wheel_2"],
+            st["ex_shutter"], st["em_shutter"], st["excitation_band_pass_nm"], st["em_filter_wheel_1"],
+            st["em_filter_wheel_2"], st["emission_band_pass_nm"]) == (
+        "On", 350.0, "Open", "Open", "Closed", "Closed", 5.0, "Open", "Open", 1.0)
+    assert st["sample_tray"] == "Standard Single Cuvette Holder (type 1)" and st["lid"] == "Closed"
+    assert st["live"] == {"ref_detector_ua": 0.0, "abs_detector_ua": 0.0, "ccd_temperature_c": 5.09}
     assert set(f.seen) == {"inst_getInstState", "inst_status"}                 # read only
 
 
@@ -68,4 +72,4 @@ def test_a_reading_from_a_request(icl, monkeypatch):
         api.study_status(r["request"])))
     assert st["state"] == "finished", st
     res = st["results"]["now"]
-    assert res["lamp"] == "On" and res["excitation_nm"] == 350.0 and "parts" not in res
+    assert res["lamp"] == "On" and res["excitation_wavelength_nm"] == 350.0 and "parts" not in res

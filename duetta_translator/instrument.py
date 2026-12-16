@@ -7,8 +7,7 @@ it closed, the Duetta is "not reachable", and the reason says what to open (Nico
 first; starting ICL itself later).
 
 This first version only reads (NEW_TRANSLATOR.md step 10): `status()` is ICL's state and `inst_status` (the
-instrument's live state: monochromator, band passes, filters, polarizers, shutters, lamp, lamp door, lid, sample
-holder, CCD temperature), `snapshot()` adds `inst_configuration` (the parts' lists, the lamp's hours, firmware, the
+instrument's live state, under EzSpec's names: its "Current Status of Duetta" window, 2026-12-16), `snapshot()` adds `inst_configuration` (the parts' lists, the lamp's hours, firmware, the
 CCD's coefficients) and ICL's error log. Nothing here sends a command that changes the Duetta.
 
 `Simulated` answers the same verbs with what ICL answered at the PC (2026-12-16, after initializing), from a file:
@@ -70,12 +69,13 @@ class Instrument:
 
 # The Duetta's state as ICL's inst_status gave it (2026-12-16 10:38, after initializing): the simulator's start.
 SIM_START = {
-    "state": "Idle", "acq_status": "Idle", "excitation_nm": 350.0, "excitation_bandpass": "5",
-    "emission_bandpass": "1", "excitation_filter": "Open", "emission_filter": "Open", "excitation_polarizer": "Open",
-    "emission_polarizer": "Open", "excitation_shutter": "Closed", "emission_shutter": "Closed", "lamp": "On",
-    "lamp_door": "Closed", "lid": "Closed", "sample_holder": "Standard Single Cuvette Holder (type 1)",
+    "state": "Idle", "acq_status": "Idle", "lamp": "On", "excitation_wavelength_nm": 350.0,
+    "ex_filter_wheel_1": "Open", "ex_filter_wheel_2": "Open", "ex_shutter": "Closed", "em_shutter": "Closed",
+    "excitation_band_pass_nm": 5.0, "sample_tray": "Standard Single Cuvette Holder (type 1)",
+    "em_filter_wheel_1": "Open", "em_filter_wheel_2": "Open", "emission_band_pass_nm": 1.0, "lamp_door": "Closed",
+    "lid": "Closed",
 }
-SIM_LIVE = {"ccd_temperature_c": 5.09}
+SIM_LIVE = {"ref_detector_ua": 0.0, "abs_detector_ua": 0.0, "ccd_temperature_c": 5.09}
 
 
 class Simulated(Instrument):
@@ -170,16 +170,19 @@ class Duetta(Instrument):
                     "why": "ICL's inst_status: " + "; ".join(st.errors or st.values) + f" (code {st.code})"}
         parts = _xml(st.values)
         g = lambda part, attr="position": (parts.get(part) or {}).get(attr)            # noqa: E731
+        # EzSpec's names (its "Current Status of Duetta", 2026-12-16 11:49): ICL's ex_polarizer is EzSpec's
+        # "Ex. Filter Wheel2", em_polarizer_1 its "Em.Filter Wheel2"; band passes in nm, the detectors in µA
         return {"reachable": True, "ready": state == "Idle", "state": state,
                 "why": None if state == "Idle" else f"ICL's state is {state!r}: busy (an acquisition, EzSpec's?)",
-                "acq_status": g("instrument", "acqStatus"),
-                "excitation_nm": _f(g("ex_monochromator")), "excitation_bandpass": g("ex_bandwidth"),
-                "emission_bandpass": g("em_bandwidth_1"), "excitation_filter": g("ex_filterwheel"),
-                "emission_filter": g("em_filterwheel_1"), "excitation_polarizer": g("ex_polarizer"),
-                "emission_polarizer": g("em_polarizer_1"), "excitation_shutter": g("ex_shutter"),
-                "emission_shutter": g("em_shutter_1"), "lamp": g("ex_lamp"), "lamp_door": g("ex_lamp", "door"),
-                "lid": g("sample_lid", "lidState"), "sample_holder": _holder(parts.get("sample_plate")),
-                "live": {"ccd_temperature_c": _f(g("ccd", "temperature"))}, "parts": parts}
+                "acq_status": g("instrument", "acqStatus"), "lamp": g("ex_lamp"),
+                "excitation_wavelength_nm": _f(g("ex_monochromator")), "ex_filter_wheel_1": g("ex_filterwheel"),
+                "ex_filter_wheel_2": g("ex_polarizer"), "ex_shutter": g("ex_shutter"), "em_shutter": g("em_shutter_1"),
+                "excitation_band_pass_nm": _f(g("ex_bandwidth")), "sample_tray": _holder(parts.get("sample_plate")),
+                "em_filter_wheel_1": g("em_filterwheel_1"), "em_filter_wheel_2": g("em_polarizer_1"),
+                "emission_band_pass_nm": _f(g("em_bandwidth_1")), "lamp_door": g("ex_lamp", "door"),
+                "lid": g("sample_lid", "lidState"),
+                "live": {"ref_detector_ua": _f(g("ref")), "abs_detector_ua": _f(g("abs")),
+                         "ccd_temperature_c": _f(g("ccd", "temperature"))}, "parts": parts}
 
     def snapshot(self) -> dict:
         from . import icl

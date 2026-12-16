@@ -41,8 +41,8 @@ LIMIT = {"name": "study_minutes_max", "value": 1, "within": {"kind": "wait", "se
 READING = ("lid", "Open")
 # sim() settings under which a STOP changes something the runner never set (ftirt: OMNIC's stop left its Collect
 # window open), and the left_changed the request then reports.
-STOP_LEAVES = ({"sim_stop_leaves": {"excitation_shutter": "Open"}, "excitation_shutter": "Closed"},
-               {"excitation_shutter": ["Closed", "Open"]})
+STOP_LEAVES = ({"sim_stop_leaves": {"ex_shutter": "Open"}, "ex_shutter": "Closed"},
+               {"ex_shutter": ["Closed", "Open"]})
 HEAVY = ("numpy", "scipy")              # modules duettat-mcp must start without (with duetta_translator.instrument)
 
 
