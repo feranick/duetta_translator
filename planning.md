@@ -431,6 +431,10 @@ and the go-ahead between them.
   tied to an SSH connection): when EzSpec is closed and no ICL runs, the session window starts `icl.exe` from
   EzSpec's folder; the first measurement initializes the Duetta (`inst_initialize`, the motors home) under its
   go-ahead. Never beside EzSpec (one binary-channel client; EzSpec drives its own ICL).
+- **Learnt for it (R9, R10, 2026-12-16 evening):** ICL closed after its binary client vanished while it was
+  stopping (R9), and lived on after a client that closed after Idle (R10). So the session window holds the binary
+  channel for ICL's whole life (one long-lived client, closed only after Idle or with ICL), not each measurement.
+  And ICL runs without a visible console: text selected in its console window (QuickEdit) froze it (17:56).
 
 To build, in order: the session window's ICL (start, watch, stop with it); the kinds `blank` and `absorbance`
 (`acquire`'s run, for each phase: the sets, `inst_acqStart`, continue at Prepped and Stopped; STOP = `inst_acqStop`;

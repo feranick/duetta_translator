@@ -37,6 +37,8 @@ L0 with 2026.12.15.5 (2026-12-15): `put log_commands 1` answered "Error: Unknown
 | R6 | EzSpec closed (no `icl.exe` running), the Duetta on: start `icl.exe` alone from its folder; `duettat icl inst_isConnected inst_getHdwInitState inst_getInstState "get node_version"`; then stop it (`Stop-Process -Name icl`) before opening EzSpec | record: does ICL run without EzSpec, answer on 25000, see the Duetta (connected? its init state?); nothing moves (no `inst_initialize`: that is the next test, with a person there) | no |
 | R7 | After R6, ICL still alone (EzSpec closed), a person at the Duetta, the sample lid closed: `duettat icl inst_getInstState`, then at the PC `duettat icl-init --yes`, then `inst_getInstState` every few seconds until it is no longer Initializing; then `duettat instrument`; then stop ICL | ICL initializes the Duetta as EzSpec's EZ does (EzSpec's log, 2026-12-16 10:36:32-10:36:53: about 21 s, the motors homing); afterwards Idle and `duettat instrument` as C1 | yes: the motors home |
 | R8 | After R7 (ICL alone, initialized, Idle), Nicola at the Duetta, a cuvette of water in the holder, the lid closed: `duettat icl-acquire --yes` (300-800 nm, 2 nm, 0.05 s, 5 nm: this morning's sample phase); send the folder it names (result.json, packets.json, packets.bin); then `Stop-Process -Name icl` | ICL Prepping, Prepped, running, Stopped, Idle (about a minute, as EzSpec's sample phase: 10:47:54-10:48:25); packets on the binary channel, their kinds and sizes in packets.json | yes: the Duetta moves, its shutters open |
+| R9 | After R7, a run started with `duettat icl-acquire --yes`: one Ctrl+C about 10 s into LMB_Running, then wait | duettat sends `inst_acqStop`, ICL stops (LMB_Stopping, Idle), the result written; ICL still runs | yes |
+| R10 | Then a whole run as R8, then the lid opened 10 s and closed, then `duettat icl inst_getInstState` | the run as R8's (its points against R8's); ICL alive after the lid's events | yes |
 
 **R3 (10:47-10:59)**: EzSpec's absorbance run (Sample A, water) with `log_commands` 1: no command lines anywhere
 (planning.md section 1, "The command stream"); ICL's session logs found in `C:\ProgramData\HORIBA
@@ -195,3 +197,17 @@ What they are (`acquire.points`): kind 3, 389 of ICL's log lines; kind 2, its 5 
 detector, absorbance detector, aux -0.05, ms from the start: 0 to 27,534). Against EzSpec's own run of the same
 sample (`Signals.ezspec_data`, Ph.=Sample, 10:47): the reference detector 0.9995 of EzSpec's (median; 0.993 to
 1.007), the absorbance detector 0.993 (0.980 to 1.040). **duettat reads the Duetta's data as EzSpec does.**
+
+**R9 (2026.12.16.17, 17:50-17:51)**: the first Ctrl+C worked: duettat sent `inst_acqStop` at 17:50:58.4 and ICL went
+LMB_Running, LMB_Stopping, Idle at 17:51:00.6 (its log, `icl_log_2026-12-16T17-50-11.log`). A second Ctrl+C, during
+duettat's 1-s wait for the last packets, killed duettat before it wrote its result, its connection to ICL's binary
+channel left to die with it; ICL's log ends at that Idle without an error, and ICL closed soon after (`Get-Process icl`:
+none). ICL started again cleanly (17:53, connected, "Unknown"). duettat 2026.12.16.18: once stopping, Ctrl+C is
+ignored until ICL is no longer preparing or running and the binary channel is closed. Then ICL stopped answering
+(17:56: "did not finish its answer within 10.0 s"): text had been selected in ICL's console window (QuickEdit pauses
+a console program at its next line of output); cleared, ICL answered again.
+
+**R10 passed (2026.12.16.17, 17:57-17:59)**: `icl-init` (21.4 s), then a whole run as R8's (Prepped 2.1 s, LMB_Running
+2.7 s, Stopped 33.7 s, Idle 34.3 s; 850 packets, 251 points), duettat closing the binary channel after Idle; then the
+lid opened for 10 s and closed; then ICL answered (`icl-init`: "Idle", init state 2, nothing sent). **ICL outlives a
+binary client that closes after Idle**; what ended it in R9 is a client vanishing while ICL was stopping.

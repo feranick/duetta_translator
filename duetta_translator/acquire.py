@@ -12,6 +12,7 @@ EzSpec takes EzSpec's data away), ICL "Idle". Any error, timeout or Ctrl+C sends
 from __future__ import annotations
 
 import json
+import signal
 import socket
 import struct
 import sys
@@ -214,25 +215,49 @@ def acquire(person_present: bool, start: float, end: float, step: float, integra
             return _done(out, folder, reader, True, [])
     except (KeyboardInterrupt, Exception) as ex:  # noqa: BLE001  (stop the Duetta whatever went wrong)
         why = "stopped by Ctrl+C" if isinstance(ex, KeyboardInterrupt) else f"{type(ex).__name__}: {ex}"
-        out["stopped"] = _stop(host, port)
-        return _done(out, folder, reader, False, [why])
+        # R9 (2026-12-16 17:51): a second Ctrl+C during the stop killed duettat before its result was written; once
+        # stopping, Ctrl+C is ignored until ICL has stopped and the data channel is closed
+        previous = signal.signal(signal.SIGINT, signal.SIG_IGN)
+        try:
+            print(f"{why}: stopping the Duetta (inst_acqStop); further Ctrl+C is ignored until ICL has stopped",
+                  file=sys.stderr, flush=True)
+            out["stopped"] = _stop(host, port)
+            return _done(out, folder, reader, False, [why], linger_s=0.5)
+        finally:
+            signal.signal(signal.SIGINT, previous)
 
 
-def _stop(host, port) -> dict:
+def _stop(host, port, settle_s: float = 15.0, poll_s: float = 0.5) -> dict:
+    """`inst_acqStop`, then ICL's state followed until it is no longer preparing or running (at most settle_s): the
+    data channel stays open meanwhile (closing it while ICL sends: R9's question)."""
+    out = {"command": "inst_acqStop", "states": []}
     try:
         with icl.Client(host, port or icl.PORT, timeout_s=10.0) as c:
-            r = c.ask("inst_acqStop")
-            return {"command": "inst_acqStop", **r.said(), "state_after": c.ask("inst_getInstState").value}
+            out.update(c.ask("inst_acqStop").said())
+            t0, last = time.monotonic(), None
+            while True:
+                state = c.ask("inst_getInstState").value
+                if state != last:
+                    out["states"].append({"s": round(time.monotonic() - t0, 2), "state": state})
+                    print(f"{time.monotonic() - t0:7.1f} s  ICL: {state} (stopping)", file=sys.stderr, flush=True)
+                    last = state
+                low = (state or "").lower()
+                if not any(w in low for w in ("running", "busy", "prepping", "stopping")) \
+                        or time.monotonic() - t0 > settle_s:
+                    break
+                time.sleep(poll_s)
+            out["state_after"] = last
     except icl.IclError as ex:
-        return {"command": "inst_acqStop", "ok": False, "errors": [str(ex)]}
+        out.update({"ok": False, "errors": [str(ex)]})
+    return out
 
 
-def _done(out: dict, folder: Path, reader, ok: bool, errors: list[str]) -> dict:
+def _done(out: dict, folder: Path, reader, ok: bool, errors: list[str], linger_s: float = 1.0) -> dict:
     out["ok"] = ok and out.get("ok", True)
     if errors:
         out.setdefault("errors", []).extend(errors)
     if reader is not None:
-        reader.close()
+        reader.close(linger_s)
         (folder / "packets.bin").write_bytes(bytes(reader.data))
         out["binary"] = {"bytes": len(reader.data), "chunks": len(reader.chunks), "error": reader.error,
                          "first_chunks": reader.chunks[:20], "file": str(folder / "packets.bin")}
