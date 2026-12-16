@@ -10,8 +10,8 @@ readme = "README.md"
 requires-python = ">=3.14"
 authors = [{ name = "Nicola Ferralis" }]
 dependencies = [
-    "lab_translator==2026.12.16.2",           # labt: the facility layer (installer/labt.py fetches its tag)
-    # TEMPLATE: the instrument's own libraries (its SDK, numpy for its data...): as many as it needs
+    "lab_translator==2026.12.16.3",           # labt: the facility layer (installer/labt.py fetches its tag)
+    # the instrument's own libraries go below this line
     "psutil",                                 # HORIBA's processes and their ports (discovery.py); labt has it too
 ]
 
