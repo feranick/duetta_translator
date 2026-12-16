@@ -168,14 +168,21 @@ READ_QUERIES = ("inst_isConnected", "inst_getHdwInitState", "inst_getInstState",
                 "inst_busyFlags", "inst_getErrorLog", "lmb_lampStatus", "get help")
 _GET = re.compile(r"get \w+(\[\d+\])?")
 _LOG = re.compile(r"set log_commands [01]")      # ICL's setter is `set` (ibl.dll: "set inst_forceLmbV %1"); `put`: -501
+# Loading and checking acquisition sets moves nothing (ICL's help: inst_checkAcq "Have LMB check acquisition setup";
+# motors move at inst_acqPrep, "Prepare/initialize for acquisition", and inst_acqStart): Nicola, 2026-12-16.
+SET_UP = ("inst_acqReset",)
+_APPEND = re.compile(r"inst_appendAcqSet (\d+,[A-Za-z0-9.\-]+,)+")
+_CHECK = re.compile(r"inst_checkAcq( \d+)?")
 
 
 def refusal(command: str) -> str | None:
     """None if `duettat icl` may send this command; else why not."""
-    if command in READ_QUERIES or _GET.fullmatch(command) or _LOG.fullmatch(command):
+    if (command in READ_QUERIES or command in SET_UP or _GET.fullmatch(command) or _LOG.fullmatch(command)
+            or _APPEND.fullmatch(command) or _CHECK.fullmatch(command)):
         return None
     return (f"{command!r} is not sent: `duettat icl` sends only ICL's read-only queries ({', '.join(READ_QUERIES)}), "
-            "`get <parameter>` and `set log_commands 0|1` (planning.md section 1)")
+            "`get <parameter>`, `set log_commands 0|1`, and the acquisition set-up that moves nothing "
+            "(`inst_acqReset`, `inst_appendAcqSet <id,value,...>`, `inst_checkAcq [n]`) (planning.md section 1)")
 
 
 def run(commands: list[str], host: str = "127.0.0.1", port: int | None = None, timeout_s: float = 5.0) -> dict:
@@ -191,6 +198,37 @@ def run(commands: list[str], host: str = "127.0.0.1", port: int | None = None, t
                 r = c.ask(cmd)
                 out["replies"].append({"command": cmd, **r.said(), "raw": r.raw})
                 out["ok"] = out["ok"] and r.ok
+    except IclError as ex:
+        return {**out, "ok": False, "errors": [str(ex)]}
+    return out
+
+
+def check_absorbance(start: float, end: float, step: float, integration_s: float, bandpass: float,
+                     method_index: int = 0, check_arg: str | None = None, host: str = "127.0.0.1",
+                     port: int | None = None, timeout_s: float = 10.0) -> dict:
+    """`duettat icl-check`: load one absorbance phase's sets into ICL and have it check them, nothing moved
+    (inst_acqReset, inst_appendAcqSet per set, inst_checkAcq). Sent only while ICL says "Idle" (never into a running
+    acquisition, EzSpec's included); ICL's state is read again after."""
+    from . import acq
+    sets = acq.absorbance_sets(start, end, step, integration_s, bandpass, method_index)
+    commands = ["inst_acqReset", *[acq.command(s) for s in sets], "inst_checkAcq" + (f" {check_arg}" if check_arg else "")]
+    refused = [r for r in (refusal(c) for c in commands) if r]
+    if refused:
+        return {"ok": False, "errors": refused}
+    out = {"ok": True, "address": f"{host}:{port or PORT}", "sets": [acq.ezspec_lines(s) for s in sets], "replies": []}
+    try:
+        with Client(host, port or PORT, timeout_s) as c:
+            state = c.ask("inst_getInstState")
+            out["state_before"] = state.value
+            if state.value != "Idle":
+                return {**out, "ok": False, "errors": [f"ICL's state is {state.value!r}, not 'Idle': nothing sent"]}
+            for cmd in commands:
+                r = c.ask(cmd)
+                out["replies"].append({"command": cmd, **r.said(), "raw": r.raw})
+                out["ok"] = out["ok"] and r.ok
+                if not r.ok:
+                    break                                  # the rest would build on a refused step
+            out["state_after"] = c.ask("inst_getInstState").value
     except IclError as ex:
         return {**out, "ok": False, "errors": [str(ex)]}
     return out

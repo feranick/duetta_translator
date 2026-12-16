@@ -117,6 +117,56 @@ Known since the third probe (below): CR LF works, ICL's hello and answers, a sec
 what ICL answers with the instrument initialized, ICL's parameter list (`get help`), whether ICL stops when EzSpec
 closes, the binary channel's packet format (25001), whether EzSpec notices another client's commands.
 
+### With the Duetta on (2026-12-16; TESTING.md R1)
+
+ICL's **`inst_status`** is the instrument's live state, as XML, one element per part (10:38, after initializing):
+
+    <instrument uid="34" version="1.0" acqStatus="Idle" lastHdwInitResult="Success">
+      <ex_monochromator uid="2" position="350"/>        <ex_bandwidth uid="11" position="5"/>
+      <ex_polarizer uid="5" position="Open"/>          <em_bandwidth_1 uid="12" position="1"/>
+      <em_polarizer_1 uid="6" position="Open"/>        <abs uid="29" position="0"/>  <ref uid="28" position="0"/>
+      <ex_filterwheel uid="8" position="Open"/>        <aux uid="30" position="0"/>
+      <em_filterwheel_1 uid="9" position="Open"/>      <ex_shutter uid="14" position="Closed"/>
+      <em_shutter_1 uid="15" position="Closed"/>       <ex_lamp uid="1" position="On" timeout="0" door="Closed"/>
+      <lmb uid="31" currentStatus="0x0" currentPoint="1" currentSet="0" currentRepeat="0"/>
+      <sample_plate uid="22" ... plate_type="1"/>      <sample_lid uid="23" lidState="Closed"/>
+      <ccd uid="27" temperature="5.09"/>
+    </instrument>
+
+(the band passes in nm, the CCD in °C; `em_bandwidth_1` 1 with no emission slit to move: to understand.)
+**`inst_configuration`** is the XML of a run's `acq.HardwareConfig` (above). While initializing, `inst_getInstState`
+says "Initializing", `inst_getHdwInitState` 1 (2 once done), `inst_status` is refused (-127) and
+`inst_configuration` does not answer within 3 s: **duettat waits for "Idle" before anything else**, and allows
+`inst_configuration` more time.
+
+### The command stream (2026-12-16, R3)
+
+- **`log_commands` does not log EzSpec's commands.** Set to 1 (10:42) before an absorbance run in EzSpec
+  (`Sample A_AbsTSpec_2026-12-16T10-47-13`, 300-800 nm, 2 nm, 0.05 s, 5 nm, the standard holder, water): no command
+  line in the run's `icl_log.txt`, in `EzSpec.log`, or in ICL's own session log. ICL's session logs are in
+  `C:\ProgramData\HORIBA Scientific\EzSpec\icl_logs\icl_log_<start>.log`, one per ICL start (Windows lists the
+  open one as 0 bytes). Likely per connection (to confirm: `get log_commands` from a new connection).
+- **ICL's session log** names the addresses it listens on: the PC's network address and 127.0.0.1; the CCD's gains
+  (High Light, Best Dynamic, High Sens., Ultimate Sens.); "Lid state changed to:" when the lid opens and closes.
+- **EzSpec's run, as ICL saw it**: `acqReset`, `appendAcqSet` x3 then `acqCheckAcq` (the sample phase, method index
+  0), the dark (1: one set), the blank (2: x3) all loaded at the start, then reset and reloaded before each phase.
+  EzSpec prompts "Please insert sample." before the first phase and "Please insert blank." before the blank
+  (`Measure_Blank_Action` After): a person's act between phases, which for duettat is a go-ahead.
+- **The command's text, from ibl.dll** (its code around "inst_appendAcqSet "): for each (id, value) of a QMap, so
+  ascending ids, `"%1,%2,".arg(id, 0, 10).arg(value)`, appended. So `inst_appendAcqSet 0,0,1,800,2,5,5,Open,...,`.
+  `acq.py` builds an absorbance phase so; its sets equal EzSpec.log's (tests/test_acq.py).
+- **ICL's own help** (`help`, read from icl.exe) describes every command; the ones duettat will need beyond the
+  queries: `inst_appendAcqSet <id value>...`, `inst_checkAcq` (has the board check the setup), `inst_acqPrep`
+  (prepares: moves to the initial positions), `inst_acqStart`, `inst_acqStop`, `inst_acqPause`/`Continue`,
+  `inst_shutterSetMode id mode` (0 manual, 1 auto), `inst_dev_get uid`/`inst_dev_status uid` (any part by its uid,
+  the uids of `inst_status`), `lmb_lidStatus` (0 closed, 1 open), `lmb_lampStatus` (0 off, 1 on, 2 lockout and the
+  time left), `lmb_lampGetTotalOn` (1/10 h), `lmb_acqFirstData`/`lmb_acqNextData` (the data). Never: `kzc` ("Kill
+  Zombie Clients"), `exit`, `inst_firmwareUpdate`, `lmb_lampClr*`, `lmb_lampSet*`, `*_saveDb`.
+
+**Next (Nicola agreed, 11:00): `duettat icl-check`** loads this morning's sample phase (300-800 nm, 2 nm, 0.05 s, 5 nm)
+into ICL and has it check it, nothing moved; ICL's session log should then show the same "Method Index 0" sets and
+`UID_MOTOR_*` positions as EzSpec's run (800, 698, 438; filter wheel 3, 2, 5; slit 4).
+
 ### EzSpec's own runs, read (2026-12-15, evening; copies on Nicola's Mac, `~/Desktop/instruments/duetta`)
 
 Two run folders from this PC (an absorbance spectrum, 2026-03-02; a Capture Value, 2026-10-29) and EzSpec's 15

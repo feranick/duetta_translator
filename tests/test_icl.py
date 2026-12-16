@@ -101,7 +101,9 @@ def test_duettat_icl_sends_reads_and_the_log_switch(cmd):
     assert icl.refusal(cmd) is None
 
 
-@pytest.mark.parametrize("cmd", ["inst_lampOn", "inst_initialize", "inst_acqStart", "inst_tempOn 25", "lmb_monoMoveTo 500",
+@pytest.mark.parametrize("cmd", ["inst_lampOn", "inst_initialize", "inst_acqStart", "inst_acqPrep", "inst_tempOn 25",
+                                 "lmb_monoMoveTo 500", "inst_appendAcqSet 1,800", "inst_appendAcqSet 1,800,;inst_lampOn",
+                                 "inst_checkAcq x", "kzc", "exit", "lmb_stopAll", "inst_dev_set 2 500",
                                  "set spg_intTime 100", "set log_commands 2", "set log_commands 1 x", "put log_commands 1", "get node_id; inst_lampOn",
                                  "shutdown", "get", "inst_firmwareUpdate", "qnw_setSetPoint 40"])
 def test_duettat_icl_refuses_everything_else(cmd):
@@ -125,3 +127,42 @@ def test_duettat_icl_from_the_command_line(fake, capsys):
 def test_the_log_switch_as_icl_answered(fake):
     r = icl.run(["set log_commands 1", "get log_commands"], port=fake.port, timeout_s=2)
     assert r["ok"] and r["replies"][0]["values"] == ["log_commands set to: 1"] and r["replies"][0]["code"] == 0
+
+
+@pytest.mark.parametrize("cmd", ["inst_acqReset", "inst_appendAcqSet 0,0,1,698,15,130,", "inst_checkAcq", "inst_checkAcq 0"])
+def test_duettat_icl_sends_the_set_up_that_moves_nothing(cmd):
+    assert icl.refusal(cmd) is None
+
+
+def _icl(state, ok=True):
+    from fake_icl import OFFLINE, FakeIcl
+    answers = {**OFFLINE, "inst_getInstState": f"\r\n{state}\r\n0\r\n".encode(),
+               "inst_acqReset": b"\r\n0\r\n", "inst_checkAcq": b"\r\n0\r\n" if ok else b"\r\n[E]: Error Need at least one acquisition set\r\n-1\r\n"}
+    return FakeIcl(answers=answers)
+
+
+class _Appends(dict):
+    def get(self, k, d=None):
+        return b"\r\n0\r\n" if k.startswith("inst_appendAcqSet ") else super().get(k, d)
+
+
+def test_icl_check_loads_the_sets_and_checks_them():
+    f = _icl("Idle")
+    f.answers = _Appends(f.answers)
+    try:
+        r = icl.check_absorbance(300, 800, 2, 0.05, 5, port=f.port, timeout_s=2)
+    finally:
+        f.close()
+    assert r["ok"] and r["state_before"] == "Idle"
+    sent = [c for c in f.seen if c != "inst_getInstState"]
+    assert sent[0] == "inst_acqReset" and sent[-1] == "inst_checkAcq" and len(sent) == 5
+    assert sent[2] == "inst_appendAcqSet 0,0,1,698,15,130,17,2,18,50000,19,1,157,0,158,1,159,0,"
+
+
+def test_icl_check_sends_nothing_unless_icl_is_idle():
+    f = _icl("LMB_Running")
+    try:
+        r = icl.check_absorbance(300, 800, 2, 0.05, 5, port=f.port, timeout_s=2)
+    finally:
+        f.close()
+    assert not r["ok"] and "nothing sent" in r["errors"][0] and f.seen == ["inst_getInstState"]

@@ -184,6 +184,14 @@ def main(argv=None) -> int:
     p = sub.add_parser("icl", help="ICL's read-only queries, get <parameter>, set log_commands 0|1 (planning.md)")
     p.add_argument("commands", nargs="+", help='each one ICL command, quoted: "get node_version"')
     p.add_argument("--port", type=int, default=0)
+    p = sub.add_parser("icl-check", help="load an absorbance phase's sets into ICL and have it check them (moves nothing)")
+    p.add_argument("--range", nargs=2, type=float, metavar=("START", "END"), default=[300, 800], help="nm")
+    p.add_argument("--step", type=float, default=2, help="nm")
+    p.add_argument("--time", type=float, default=0.05, help="integration, s")
+    p.add_argument("--bandpass", type=float, default=5, help="nm: 1, 2, 3, 5, 10, 20")
+    p.add_argument("--method-index", type=int, default=0)
+    p.add_argument("--check-arg", help="an argument for inst_checkAcq, if ICL asks for one")
+    p.add_argument("--port", type=int, default=0)
     p = sub.add_parser("connect", help="the Claude app's entry for another computer: duettat-mcp over SSH")
     p.add_argument("--user", help="the account to log in as (default this one)")
     p.add_argument("--host", help="this PC's name as the other computer reaches it (default its full name)")
@@ -215,6 +223,10 @@ def main(argv=None) -> int:
         if a.cmd == "icl":                                 # duettat's own (planning.md section 1), not the template's
             from . import icl
             return _out(icl.run(a.commands, port=a.port or None))
+        if a.cmd == "icl-check":                           # duettat's own (planning.md section 1)
+            from . import icl
+            return _out(icl.check_absorbance(a.range[0], a.range[1], a.step, a.time, a.bandpass, a.method_index,
+                                             a.check_arg, port=a.port or None))
         if a.cmd == "admin":
             return cmd_admin(a)
         if a.cmd == "admin-feed":
