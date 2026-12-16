@@ -24,6 +24,9 @@ import time
 from dataclasses import dataclass, field
 
 PORT = 25000
+# ICL's binary channel: one client only, a new connection takes it from the one before (icl.exe's
+# binaryChannel::incomingConnection; planning.md "The data path"): duettat never connects to it beside EzSpec.
+BINARY_PORT = 25001
 PROMPT = "cmd: "
 _LEVEL = re.compile(r"^\[([A-Z])\]:\s*(.*)$")
 
@@ -85,6 +88,9 @@ class Client:
     """One connection to ICL: `with Client() as c: c.ask("inst_getInstState")`."""
 
     def __init__(self, host: str = "127.0.0.1", port: int = PORT, timeout_s: float = 5.0):
+        if int(port) == BINARY_PORT:
+            raise IclError(f"port {BINARY_PORT} is ICL's binary channel, one client only: connecting takes EzSpec's "
+                           "data channel away. duettat's commands go to ICL's command channel, 25000.")
         self.host, self.port, self.timeout_s = host, port, timeout_s
         self.sock: socket.socket | None = None
         self.hello = ""

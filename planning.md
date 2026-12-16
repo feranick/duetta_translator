@@ -176,6 +176,45 @@ says "Initializing", `inst_getHdwInitState` 1 (2 once done), `inst_status` is re
 into ICL and has it check it, nothing moved; ICL's session log should then show the same "Method Index 0" sets and
 `UID_MOTOR_*` positions as EzSpec's run (800, 698, 438; filter wheel 3, 2, 5; slit 4).
 
+### The data path (2026-12-16, evening; EzSpec 1.4.3's `ibl.dll` and `icl.exe`, read offline)
+
+How a measurement's data reaches EzSpec, from the strings and the disassembly of `ibl.dll` (EzSpec's client, CRClient)
+and `icl.exe` (ICL's `binaryChannel` and `binMsgSender`):
+
+- **The data come on ICL's binary channel (TCP 25001), not on the command channel.** ICL pushes them while an
+  acquisition runs (`slt_lmb_dataRaw`, `slt_ccd_data`, `sig_binaryPacketReady`); EzSpec's client connects both
+  channels ("Unable to Connect to both ICL channels").
+- **A packet** (`ibl.dll`, CRClient's readyRead at 0x3eb80): a 20-byte header, then the payload.
+  - bytes 0-1: 0xAA55 (little-endian; "Bad header" otherwise)
+  - bytes 2-3: the packet's kind, 1, 2 or 3 (each to its own queue; anything else "Unknown binary packet")
+  - bytes 4-5: the element's type: 1 = 1 byte, 2 = 2 bytes, 3 and 4 = 4 bytes, 5 = 8 bytes (so probably integer
+    and float types; which is which: to see)
+  - bytes 8-11: the number of elements; the payload is that many elements, at most 16384 bytes
+  - bytes 6-7, 12-19: not read by this part of the client (an id, a set, a sequence number: to see)
+  - ICL also sends metadata before the data (`%1,meta_data_template`; EzSpec's data recorder: "Got data without
+    prior header-meta-data"): probably kind 3, 1-byte elements (text).
+- **The binary channel serves one client only.** `binaryChannel::incomingConnection` (icl.exe 0x85bd0): when a new
+  connection comes, it stops the sender serving the current one and starts one for the new socket;
+  `setMaxPendingConnections(1)`. **So connecting to 25001 while EzSpec is open takes EzSpec's data channel away**:
+  duettat must never connect to it beside EzSpec (no passive listening either), and `icl.refusal` never sends to it.
+- A command-channel path exists too: `lmb_acqFirstData <count>`, `lmb_acqNextData <count>`, `lmb_acqDataSet
+  <count>` (the board's data sets), and `ccd_setDataRetrievalMethod <id> <method> <header>` (0 = Telnet, 1 = Binary
+  Channel). Whether these can be read while ICL itself drives an acquisition (`inst_acqStart`, which reads the board
+  for its binary channel) is not known: they could take ICL's own data.
+- EzSpec's `.ezspec_raw` does not hold the packets (no 0xAA55 in it): its own format ("EZSPECRAWVER0008", DARRAY,
+  HDWX, XML).
+
+**What it means for measuring.** Beside EzSpec (option 1), duettat cannot get the data of an acquisition without
+taking EzSpec's binary channel, which leaves EzSpec without its data until it reconnects (whether it does: not
+known). Measuring therefore points to option 2: duettat as ICL's only client, EzSpec closed, ICL started by duettat
+(`icl.exe`, R5: ICL ends with EzSpec's acquisition window). To learn at the instrument, in this order:
+1. icl.exe started alone (EzSpec closed): does it run, answer on 25000, and see the Duetta (`inst_isConnected`,
+   `inst_getHdwInitState`)? Nothing moves.
+2. `inst_initialize`: the Duetta's initialization, as EzSpec's EZ does (motors home: a person there).
+3. duettat's first absorbance acquisition, as EzSpec's (R3's sets): the packets on 25001 recorded raw, then read
+   (their kinds, the element types, the fields at 6 and 12-19, the metadata), against EzSpec's own data for the
+   same sample.
+
 ### EzSpec's own runs, read (2026-12-15, evening; copies on Nicola's Mac, `~/Desktop/instruments/duetta`)
 
 Two run folders from this PC (an absorbance spectrum, 2026-03-02; a Capture Value, 2026-10-29) and EzSpec's 15

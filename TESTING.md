@@ -34,6 +34,7 @@ L0 with 2026.12.15.5 (2026-12-15): `put log_commands 1` answered "Error: Unknown
 | R3b | EzSpec in its acquisition interface, idle: `duettat icl-check` (300-800 nm, 2 nm, 0.05 s, 5 nm: this morning's sample phase), then copy the newest `C:\ProgramData\HORIBA Scientific\EzSpec\icl_logs\*.log` | every reply code 0 (if `inst_checkAcq` asks for an argument: `--check-arg 0`); ICL's log shows Method Index 0, three sets, `UID_MOTOR_MONO` 800, 698, 438, `UID_MOTOR_EXC_FW` 3, 2, 5, `UID_MOTOR_EXC_SLIT` 4, as EzSpec's run; nothing moves | no |
 | R4 | From the Mac, while EzSpec runs: `ssh <user>@<pc> duettat icl inst_getInstState "get node_version"` | ICL answers over SSH (another Windows session): duettat needs no bridge in the desktop session for ICL | no |
 | R5 | EzSpec closed, the Duetta still on: `duettat probe` | record: is `icl.exe` still running (does ICL outlive EzSpec)? is the Duetta present in Windows? | no |
+| R6 | EzSpec closed (no `icl.exe` running), the Duetta on: start `icl.exe` alone from its folder; `duettat icl inst_isConnected inst_getHdwInitState inst_getInstState "get node_version"`; then stop it (`Stop-Process -Name icl`) before opening EzSpec | record: does ICL run without EzSpec, answer on 25000, see the Duetta (connected? its init state?); nothing moves (no `inst_initialize`: that is the next test, with a person there) | no |
 
 **R3 (10:47-10:59)**: EzSpec's absorbance run (Sample A, water) with `log_commands` 1: no command lines anywhere
 (planning.md section 1, "The command stream"); ICL's session logs found in `C:\ProgramData\HORIBA

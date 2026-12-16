@@ -166,3 +166,9 @@ def test_icl_check_sends_nothing_unless_icl_is_idle():
     finally:
         f.close()
     assert not r["ok"] and "nothing sent" in r["errors"][0] and f.seen == ["inst_getInstState"]
+
+
+def test_never_the_binary_channel():
+    # one client only: a connection would take EzSpec's data channel (planning.md "The data path")
+    with pytest.raises(icl.IclError, match="binary channel"):
+        icl.Client(port=icl.BINARY_PORT)
