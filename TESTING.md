@@ -298,3 +298,10 @@ from 820 to 1000 nm; its absorbance detector at its dark (0.0069-0.0085 µA, the
 cuts the UV). The sample's A there: -0.08 at 250 nm, 0.34 to 0.64 from 255 to 290 nm: no absorbance, the ratio of two
 dark readings. Rule since 2026.12.17.6: no A where the blank less its dark is under 1 % of its most. The range
 allowed stays 250-1000 nm (`studies.NM`): the cuvette decides the useful part.
+
+**The plot page in the chat** (2026.12.17.5, 14:18-14:27): the first try drew its own static PNG (Claude Science):
+the Claude app still had duettat's tools from before 2026.12.17.4, without `get_file` (the app loads a server's tools
+when it starts; the PC's update does not restart it). After quitting and reopening the app, a new chat fetched the
+pink sample's page with `get_file` and showed it as an interactive page; the file it showed is duettat's as written
+(its checksum 0a0e1734 matches; 151 points; made by duettat 2026.12.17.5, labt 2026.12.17.4's plotpage). **After each
+update at the PC, quit and reopen the Claude app** (connect.txt says so too).
