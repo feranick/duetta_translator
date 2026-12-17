@@ -462,3 +462,27 @@ TEMPLATE: each phase written down before it is run (GUIDE.md, section 7).
   opportunity"): asked of labt (2026-12-17): `lab_translator.viewer` (the tk window, the plot, the refresh), the
   template's `<tool> view` and its Start menu shortcut, each translator's `viewer.collect()`. duettat wired it in 2026.12.17.4 (labt 2026.12.17.3), with the plot pages:
   each blank and absorbance result names its page (`plot_file`), the chat fetches it with `get_file`.
+
+### Fluorescence (Nicola, 2026-12-17: emission, EEM and A-TEEM, all; the pink sample for now)
+
+From EzSpec's own runs (copies on Nicola's Mac: `Sample A_EM_2026-12-17T15-14-18`, `Sample A_EEM_2026-12-17T15-20-34`;
+`Sample A_CVSP_2026-10-29T15-14-35`, a single point):
+
+- **The sets**: as absorbance's, with `COL_CCD 1`, `CCD_INTG_TIME` (µs), `CCD_BINSIZE 1`, `CCD_BIN2WAVE 1`,
+  `CCD_TRIG_MODE 1`, `EMI_SLIT_1` (the emission band pass), `ACQ_AVG_MODE`/`ACQ_AVG_COUNT` (EzSpec's "Detector
+  Accumulations"). An emission spectrum: one set at the excitation (520 nm). An EEM: the excitation scanned downward
+  in the order-sorting zones (600-440 nm, 430-250 nm), `WL_STEP` the excitation step. Then the dark, method 1: one
+  point at 180 nm, the emission shutter closed, `SHUTTER_MODE Manual`. No blank (except A-TEEM).
+- **EzSpec's result, exactly** (to 1e-16 at every point of both runs): I(ex, em) = (CCD_sample - CCD_dark)(em) x
+  MCorrect(em) / ((Ref_sample(ex) - Ref_dark) x XCorrect(ex)). MCorrect (emission, per CCD pixel) and XCorrect
+  (excitation) per band pass: EzSpec's `corrections.ezspec_data` (`MCorrect_05nm_O`, `XCorrect_05nm_O`, ...).
+- **The CCD's wavelengths**: its calibration polynomial (inst_configuration's ccd coefficients: 1120.83 - 0.328743 p
+  - 5.87034e-05 p^2 + 2.41194e-09 p^3) at whole pixels p; EzSpec kept p 967-1630 (750-439 nm) for 440-750 nm, 743
+  pixels for 400-750 nm ("Emission Increment: 0.5 nm (1 pixel)").
+- **A-TEEM** (EzSpec's manual, 2.5.2 and 6.4.2.2): an EEM with the absorbance of the sample and a blank measured with
+  it; F_ideal = F_obs x 10^((Abs_ex + Abs_em)/2), 1 cm cuvettes; the checkbox only when the band passes are equal.
+  At the Duetta (15:50) the checkbox was greyed with both at 5 nm: perhaps a licensed option (EzSpec has a license
+  controller); Nicola to check. duettat can build it from its EEM and its absorbance (exact to EzSpec's).
+- **To learn**: how the CCD's data come on ICL's binary channel (likely another kind of record: an array per point),
+  by replaying EzSpec's EEM sets through duettat's ICL (`icl-acquire`, extended to take sets from an EzSpec.log) with
+  EzSpec closed; then the kinds `emission` and `eem` (and `ateem`), and the correction files read from EzSpec's.
