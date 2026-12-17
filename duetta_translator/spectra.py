@@ -66,7 +66,13 @@ def measure_blank(inst, study: dict, stopped) -> dict:
     store.write_json(blanks_dir() / f"{bid}.json", blank)
     csv = spectra_dir() / f"{bid}_blank.csv"
     _csv(csv, blank["points"], ["nm", "ref_ua", "abs_ua", "ms"])
-    out = {"blank": bid, "label": blank["label"], "points": len(blank["points"]), **{k: p[k] for k in PARAMS},
+    meta = {"kind": "blank", "label": blank["label"], "blank": bid, "readings_file": str(csv),
+            **{k: p[k] for k in PARAMS}, "dark_ref_ua": blank["dark"]["ref_ua"], "dark_abs_ua": blank["dark"]["abs_ua"]}
+    x = [q["nm"] for q in blank["points"]]
+    plot = {"title": f"blank: {blank['label']}", "unit": "µA", "x_label": "nm", "meta": meta,
+            "series": [{"name": "reference detector", "x": x, "y": [q["ref_ua"] for q in blank["points"]]},
+                       {"name": "absorbance detector", "x": x, "y": [q["abs_ua"] for q in blank["points"]]}]}
+    out = {"plot": plot, "blank": bid, "label": blank["label"], "points": len(blank["points"]), **{k: p[k] for k in PARAMS},
            "dark_ref_ua": blank["dark"]["ref_ua"], "dark_abs_ua": blank["dark"]["abs_ua"],
            "readings_file": str(csv), "scan_s": s.get("seconds")}
     if "initialized_s" in s:
@@ -122,6 +128,11 @@ def measure_sample(inst, study: dict, stopped) -> dict:
            "spectrum": [{"nm": q["nm"], "A": None if q["A"] is None else round(q["A"], 5)} for q in spectrum],
            "dark_ref_ua": sdark["ref_ua"], "dark_abs_ua": sdark["abs_ua"], "file": str(csv),
            "scan_s": s.get("seconds")}
+    good = [q for q in spectrum if q["A"] is not None]
+    out["plot"] = {"title": f"absorbance: {label}", "unit": "A", "x_label": "nm",
+                   "series": [{"name": "A", "x": [q["nm"] for q in good], "y": [q["A"] for q in good]}],
+                   "meta": {"kind": "absorbance", "label": label, "blank": b["id"], "blank_age_min": out["blank_age_min"],
+                            "file": str(csv), **{k: p[k] for k in PARAMS}}}
     gaps = [q["nm"] for q in spectrum if q["A"] is None]
     if gaps:
         out["no_absorbance_at_nm"] = gaps

@@ -109,6 +109,8 @@ def test_the_installer_s_files_are_there():
     assert "8953" in nsi and "duetta_translator.winsetup install" in nsi and "duettat-installing" in nsi
     # the session on the common desktop (every account sees it), removed by the uninstaller (labt 2026.12.15.4)
     assert 'CreateShortcut "$DESKTOP\\duettat session.lnk"' in nsi and 'Delete "$DESKTOP\\duettat session.lnk"' in nsi
+    # the view window beside the session (labt 2026.12.17.2): pythonw, like the session's
+    assert '"$SMPROGRAMS\\duettat\\duettat view.lnk" "$INSTDIR\\python\\pythonw.exe" "-m duetta_translator.cli view"' in nsi
     init = nsi[nsi.index("Function .onInit"):]
     assert "SetShellVarContext all" in init[:init.index("FunctionEnd")]        # $DESKTOP: the common desktop
     end = (INSTALLER / "duettat-end.ps1").read_text()

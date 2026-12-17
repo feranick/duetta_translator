@@ -1,4 +1,5 @@
-"""viewer.py: what the view window draws (labt's, to come: `duettat view`), the spectrum live as it is measured.
+"""viewer.py: what the view window draws (labt's lab_translator.viewer: `duettat view`, Start > duettat), the
+spectrum live as it is measured.
 
 As ls6t's status window draws its latest spectrum (Nicola, 2026-12-17: beside the session window, not in it; the
 window itself is every translator's, so labt's: planning.md). While a

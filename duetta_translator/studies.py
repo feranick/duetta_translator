@@ -34,8 +34,8 @@ REPORTING_RULES = """\
 - Each value by itself holds for a detector's µA beside a closed shutter too: duettat does not know why a value is
   what it is.
 - An error may be in ICL's words as well as EzSpec's: give either as returned.
-- An absorbance result's `spectrum` comes whole (nm, A): offer to plot it (A against nm); the file named in the result
-  holds every reading."""
+- A blank's or an absorbance result's plot page (plot_file: A, or the two detectors, against nm) is the way to show
+  it; its `spectrum` (nm, A) also comes whole, and the CSV named in the result holds every reading."""
 
 FORMAT = {
     "kinds": {

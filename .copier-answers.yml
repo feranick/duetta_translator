@@ -1,9 +1,9 @@
 # Changes here will be overwritten by Copier (copier update); do not edit by hand
-_commit: 2026.12.16.3
+_commit: 2026.12.17.3
 _src_path: https://github.com/feranick/lab_translator.git
 author: Nicola Ferralis
 instrument_name: Duetta
-labt_version: 2026.12.16.3
+labt_version: 2026.12.17.3
 package: duetta_translator
 port: 8953
 prefix: DUETTAT

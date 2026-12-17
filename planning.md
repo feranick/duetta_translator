@@ -460,5 +460,5 @@ TEMPLATE: each phase written down before it is run (GUIDE.md, section 7).
   session window's record where `measure.write_live` says the phase began, a sample's scan as A against its blank;
   else the newest spectrum CSV). **The window itself is every translator's** (Nicola: "other tools face the same
   opportunity"): asked of labt (2026-12-17): `lab_translator.viewer` (the tk window, the plot, the refresh), the
-  template's `<tool> view` and its Start menu shortcut, each translator's `viewer.collect()`. duettat wires it at the
-  next `copier update`.
+  template's `<tool> view` and its Start menu shortcut, each translator's `viewer.collect()`. duettat wired it in 2026.12.17.4 (labt 2026.12.17.3), with the plot pages:
+  each blank and absorbance result names its page (`plot_file`), the chat fetches it with `get_file`.

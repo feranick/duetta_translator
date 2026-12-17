@@ -1,6 +1,6 @@
 # Building duettat: the guide
 
-duettat was generated from labt's translator template (labt 2026.12.16.3). It already runs, end to end, on a
+duettat was generated from labt's translator template (labt 2026.12.17.3). It already runs, end to end, on a
 simulated instrument: the study format and its validation, a request in its own process, the instrument lock (one
 request at a time, whoever's), the go-ahead of a person before anything moves, STOP, the MCP server, the facility
 mode (policy, usage, sessions, the session window, the admin page) and its own labt-client release. What is left is
@@ -98,9 +98,28 @@ opens it, minimized, in the account's desktop. On a facility PC the window is la
 bridge and showing the same `Panel`. **The panel never waits**: its `view()` runs on the window's thread every
 second, in the process that serves the bridge, so it reads files only (the bridge's heartbeat, whose `instrument` is
 what `bridge.info()` found; the request's folder), never the instrument: ftirt 2026.12.11.48 asked OMNIC from there
-and slowed the whole desktop. A windowless bridge (ftirt's first, at log-in) hides what runs and leaves nothing
+and slowed the whole desktop. **Buttons of the instrument's own** (labt 2026.12.17.1; phnt's Unload / Load sample): `Panel.actions()` returns `[{"id", "label"}, ...]` and `Panel.act(id)` starts a request (as the chat's tools would); both windows show them as buttons while no request runs, `act` in a thread of its own, and the request's question in the same window as usual. `actions()` never waits either; `act` refuses by itself when the instrument is busy. A panel without them shows none. A windowless bridge (ftirt's first, at log-in) hides what runs and leaves nothing
 at the PC to stop it. When the probes work over SSH too, remove `bridge.py` (it says what goes with it); the session
 window stays.
+
+**The view window beside it** (labt 2026.12.17.2, duettat's request; ls6t's status window drew its latest spectrum):
+`duettat view` (Start > duettat > duettat view) draws the instrument's data live, from
+`duetta_translator/viewer.py`'s `collect()`, the project's own (`copier update` never overwrites it): `{"title", "unit",
+"x_label", "series": [{"name", "x", "y"}], "points", "expected", "live", "time", "note"?, "file"?}`; with `live` and
+`expected` the window says "n of N points (measuring)". The window, its axes and lines are labt's
+(`lab_translator.viewer`). `collect()` reads files only, as the panel: what a request wrote, a record the bridge or the
+runner keeps while a study runs (duettat: its record of the data channel); it runs in the view window's own process.
+`duettat view --check` says whether Tk opens and `collect()` follows the contract.
+
+**A plot page per result** (labt 2026.12.17.3, duettat's request; Nicola: "an interactive one (html file) where the user
+can measure peak position, heights"): a kind's result may carry `"plot": {"title", "unit", "x_label", "series":
+[{"name", "x", "y"}], "meta"?}` (the view window's series: give both the same data), and the runner writes
+`<study>/plot.html` (labt's `plotpage`: a hover readout, zoom, marks with Δx, Δy and y2/y1, peaks above a threshold,
+the series toggled, the CSV, the meta; nothing from the network; the data whole, with a checksum the page checks) and
+names it in the result as `plot_file`. The chat fetches it with `get_file(request, plot_file)` (that request's own
+files only: .html, .csv, .json, at most 512 KB) and shows it as it is; the MCP instructions say so. A page must be in
+the request's folder to be served. `this_instrument.PLOT`: a study of the instrument's whose result names its page(s);
+`test_plotpage.py` then checks they are where the result says and parse.
 
 The instrument's own files and logs are a second source: they record what was really done (dsxt reads each `.dsx`
 file's recorded conditions). They can also be wrong; see the pitfalls.

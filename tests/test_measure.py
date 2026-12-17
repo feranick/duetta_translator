@@ -324,3 +324,19 @@ def test_the_spectrum_reaches_the_chat_whole(chat_answers):
     from duetta_translator import mcp_server
     st = mcp_server.study_status(r["request"], wait_s=0)
     assert len(st["results"]["s"]["spectrum"]) == 51 and "results.s.spectrum" not in (st.get("compacted") or {})
+
+
+def test_blank_and_absorbance_write_their_plot_pages(chat_answers):
+    # labt 2026.12.17.3: a result's "plot" becomes <study>/plot.html, served to the chat by get_file
+    from lab_translator import plotpage
+    b = _yes(api.run_studies({"b": {"kind": "blank", "start_nm": 300, "end_nm": 320, "label": "water"}}, wait_s=0,
+                             inline=True))
+    s = _yes(api.run_studies({"s": {"kind": "absorbance", "label": "A"}}, wait_s=0, inline=True))
+    for st, name in ((b, "b"), (s, "s")):
+        res = st["results"][name]
+        assert res["plot_file"] == f"{name}/plot.html" and "plot" not in res
+        f = api.STORE.find(st["request"])
+        assert plotpage.problems(f / res["plot_file"]) == []
+        got = api.get_file(st["request"], res["plot_file"])
+        assert got["ok"]
+    assert "absorbance: A" in api.get_file(s["request"], "s/plot.html")["text"]
