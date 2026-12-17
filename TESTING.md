@@ -257,3 +257,35 @@ listed 80 values: everything unreadable while ICL was not initialized, now reada
 initialization the phase waits for the session window's next look and a data channel taken since the initialization
 began; a channel taken again during a scan is said (the data not whole); a value that was unreadable before is not
 "left changed"; the go-ahead's question without the study's name ("Put the blank (water) in ...").
+
+**M2 passed** (2026.12.17.1, 11:51-11:53, request 20261217_115133_687_f56d; ICL already initialized): the blank (an
+empty cuvette, by mistake: the mechanism's test), 251 points, the scan 34 s, the study 42 s; its dark 0.00808 µA
+(reference), 0.00676 µA (absorbance; EzSpec's on 2026-12-16: 0.00814, 0.00691); `left_changed`: the monochromator
+at 180 nm (the dark's) and ICL's raw duplicates. Then the water blank (11:57, 20261217_115736): 251 points, 42 s.
+The go-ahead answered in the session window ("Put the blank (water) in ..."); the chat said it cannot answer it.
+
+**M3 passed** (12:00, 20261217_120036_938_95bb): pink_solution (a suspension) against the water blank: 251 points,
+A 0.49 (300 nm) to 0.60 (542 nm, a broad peak) and 0.59 (800 nm). Against EzSpec's run of the same two cuvettes
+(12:09, `Sample A_AbsTSpec_2026-12-17T12-09-03`): the same shape, duettat's A 0.080 higher at every point (0.076 to
+0.086). The raw readings: the water's detectors 1.0006 and 0.9986 of EzSpec's, the sample's reference 1.0002, its
+absorbance detector 0.832 (= 0.080 in A): the sample transmitted less at 12:01 than at 12:09. Two more runs: the
+water left in the holder against its own blank (12:14, 20261217_121416_973_8993: a fresh ICL, initialized in
+21.3 s within the request, then 251 points: M2's fix at work): A -0.003 to +0.0003 from 318 to 800 nm, -0.008 at 300;
+and pink_solution again (12:16, 20261217_121619_588_7189): 0.384, 0.504, 0.464 at 300, 542, 800 nm. Over time
+0.601 (duettat 12:01), 0.515 (EzSpec 12:09), 0.504 (duettat 12:17) at 542 nm: the suspension settling (Nicola:
+"very likely ... a suspension"). The computation is EzSpec's (to 1e-16) on readings that agree with EzSpec's
+(water 0.1 %); a stable solution would make a cleaner side-by-side check another day.
+
+**M4 passed** (12:02, 20261217_120231_008_ff33): STOP in the session window 14 s into the scan: ICL stopped (Idle) at
+point 57, 686 nm; the request "stopped", from the session window; `left_changed`: the monochromator at 686 nm and
+Ex. Filter Wheel 1 at 410LP (where the stop left them); ICL and its channel kept.
+
+**M5 passed** (12:04-12:06): Yes with the lid open (20261217_120403_274_4b0d): refused in 0.09 s, nothing sent to ICL
+("the sample lid is open"; the chat had seen the lid open and said to close it first). The lid opened 12.5 s into a
+scan (20261217_120607_208_3089): stopped at 684 nm, "the sample lid was opened"; the chat asked whether someone had
+opened it.
+
+**M6 passed** (12:08-12:14): EzSpec opened and EZ clicked: the session window "ICL for measuring: EzSpec's; data
+channel not held (EzSpec is open (developermode.exe): its own ICL)", readings through EzSpec's ICL (Idle, 350 nm);
+EzSpec closed: duettat's ICL started again and its channel held; the next request initialized it (21.3 s) and
+measured. **Phase 3 passed** (2026-12-17).

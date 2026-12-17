@@ -30,7 +30,7 @@ class Stopped(Exception):
 class Instrument:
     """The verbs duettat uses, each reading back what it did."""
 
-    VOLATILE = ("time", "live.*", "pc.*", "configuration.ex_lamp.total_on_hours")   # change by themselves: not compared
+    VOLATILE = ("time", "live.*", "pc.*", "configuration.ex_lamp.total_on_hours", "icl_parts.*")   # change by themselves: not compared
     #                                  when the runner compares the instrument before and after a request
 
     def status(self) -> dict:
@@ -124,8 +124,8 @@ class Simulated(Instrument):
         import math
         st = self._state()
         if st.get("lid") != "Closed":
-            raise RuntimeError("the sample lid is open: close it (ICL measures with it open, room light reaches the "
-                               "detectors: TESTING.md R11)")
+            raise RuntimeError("the sample lid is open: close it and send the request again (with the lid open, "
+                               "room light reaches the detectors)")
         pts, n = [], 0
         for s in sets:
             for i in range(int(s.get("SCAN_COUNT") or 0)):
@@ -219,7 +219,8 @@ class Duetta(Instrument):
         # EzSpec's names (its "Current Status of Duetta", 2026-12-16 11:49): ICL's ex_polarizer is EzSpec's
         # "Ex. Filter Wheel2", em_polarizer_1 its "Em.Filter Wheel2"; band passes in nm, the detectors in µA
         return {"reachable": True, "ready": state == "Idle", "state": state,
-                "why": None if state == "Idle" else f"ICL's state is {state!r}: busy (an acquisition, EzSpec's?)",
+                "why": None if state == "Idle" else f"ICL's state is {state!r}: busy with an acquisition (a duettat "
+                                                   "request's or EzSpec's)",
                 "acq_status": g("instrument", "acqStatus"), "lamp": g("ex_lamp"),
                 "excitation_wavelength_nm": _f(g("ex_monochromator")), "ex_filter_wheel_1": g("ex_filterwheel"),
                 "ex_filter_wheel_2": g("ex_polarizer"), "ex_shutter": g("ex_shutter"), "em_shutter": g("em_shutter_1"),

@@ -108,8 +108,8 @@ def run_phase(sets: list[dict], stopped, timeout_s: float = 600.0, poll_s: float
         if state != "Idle":
             raise RuntimeError(f"ICL's state is {state!r}, not 'Idle': another acquisition? nothing sent")
         if lid(c) != "Closed":
-            raise RuntimeError("the sample lid is open: close it (ICL measures with it open, room light reaches the "
-                               "detectors: TESTING.md R11)")
+            raise RuntimeError("the sample lid is open: close it and send the request again (with the lid open, "
+                               "room light reaches the detectors)")
         for cmd in ["inst_acqReset", *[acq.command(s) for s in sets], "inst_checkAcq"]:
             r = c.ask(cmd)
             if not r.ok:
