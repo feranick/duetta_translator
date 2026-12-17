@@ -57,6 +57,5 @@ def dialogs(*titles: str) -> None:
     """The software's open modal dialogs, by their titles; none: closed."""
     sim(dialogs=list(titles))
 
-# A study whose result names its plot page(s), run without a go-ahead by the template's test: duettat's plots come from
-# its measuring kinds only, which need one (tests/test_measure.py tests their pages with the go-ahead answered).
-PLOT = None
+# A study whose result names its plot page(s): a blank (labt 2026.12.17.4's test answers its go-ahead).
+PLOT = {"kind": "blank", "start_nm": 300, "end_nm": 310, "label": "water"}
