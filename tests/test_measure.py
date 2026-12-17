@@ -291,3 +291,36 @@ def test_a_channel_taken_again_during_the_scan_is_said(tmp_path):
             measure.run_phase(SETS, lambda: False, poll_s=0.01, port=f.port, keeper=keeper, tail_s=0.05)
     finally:
         f.close()
+
+
+# ---------------------------------------------------------------- what the view window draws (viewer.collect)
+
+
+def test_view_shows_the_newest_spectrum(chat_answers):
+    from duetta_translator import viewer
+    assert viewer.collect()["series"] == []
+    _yes(api.run_studies({"b": {"kind": "blank", "start_nm": 300, "end_nm": 320}}, wait_s=0, inline=True))
+    v = viewer.collect()
+    assert v["unit"] == "µA" and [s["name"] for s in v["series"]] == ["reference", "absorbance detector"]
+    _yes(api.run_studies({"s": {"kind": "absorbance", "label": "A"}}, wait_s=0, inline=True))
+    v = viewer.collect()
+    assert v["unit"] == "A" and len(v["series"][0]["x"]) == 11 and not v["live"]
+
+
+def test_view_draws_a_phase_live_from_the_record(tmp_path):
+    from duetta_translator import viewer
+    rec = tmp_path / "binary.bin"
+    rec.write_bytes(b"before" + _phase_bytes(SETS)[:-40])          # a phase partly arrived
+    measure.write_live({"kind": "blank", "label": "water", "phase": "scan", "file": str(rec), "offset": 6,
+                        "expected": 5, "started": time.time(), "done": False})
+    v = viewer.collect()
+    assert v["live"] and v["points"] == 4 and v["expected"] == 5 and v["series"][0]["x"] == [704, 702, 700, 698]
+
+
+def test_the_spectrum_reaches_the_chat_whole(chat_answers):
+    _yes(api.run_studies({"b": {"kind": "blank", "start_nm": 300, "end_nm": 400}}, wait_s=0, inline=True))
+    r = api.run_studies({"s": {"kind": "absorbance"}}, wait_s=0, inline=True)
+    _yes(r)
+    from duetta_translator import mcp_server
+    st = mcp_server.study_status(r["request"], wait_s=0)
+    assert len(st["results"]["s"]["spectrum"]) == 51 and "results.s.spectrum" not in (st.get("compacted") or {})

@@ -451,3 +451,14 @@ the chat, against EzSpec's run of the same cuvettes.
 ## 3. Phases at the instrument
 
 TEMPLATE: each phase written down before it is run (GUIDE.md, section 7).
+
+### The spectrum, live (Nicola, 2026-12-17 12:29: as ls6t's status window, not in the session window)
+
+- In the chat: an absorbance result's `spectrum` comes whole (`studies.WHOLE_IN_CHAT`), and the instructions say to
+  offer to plot it.
+- A view window, live during a phase: duettat's part is `viewer.collect()` (the running phase's points read from the
+  session window's record where `measure.write_live` says the phase began, a sample's scan as A against its blank;
+  else the newest spectrum CSV). **The window itself is every translator's** (Nicola: "other tools face the same
+  opportunity"): asked of labt (2026-12-17): `lab_translator.viewer` (the tk window, the plot, the refresh), the
+  template's `<tool> view` and its Start menu shortcut, each translator's `viewer.collect()`. duettat wires it at the
+  next `copier update`.

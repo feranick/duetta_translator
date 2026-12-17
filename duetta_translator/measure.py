@@ -92,9 +92,24 @@ def fresh_channel(init_started: float, idle_at: float, stopped, keeper=iclhost.r
         time.sleep(poll_s)
 
 
+def live_path() -> Path:
+    return iclhost.folder() / "live.json"
+
+
+def write_live(info: dict) -> None:
+    """What `duettat view` draws live: the record and where this phase begins in it (or its points, simulated)."""
+    from lab_translator import store
+    try:
+        live_path().parent.mkdir(parents=True, exist_ok=True)
+        store.write_json(live_path(), {**info, "updated": time.time()})
+    except OSError:
+        pass
+
+
 def run_phase(sets: list[dict], stopped, timeout_s: float = 600.0, poll_s: float = 0.5, host: str = "127.0.0.1",
-              port: int | None = None, keeper=iclhost.read_state, tail_s: float = 1.5) -> dict:
-    """One phase (its sets, one method index) run and read: {points, states, seconds, initialized_s?}."""
+              port: int | None = None, keeper=iclhost.read_state, tail_s: float = 1.5, live: dict | None = None) -> dict:
+    """One phase (its sets, one method index) run and read: {points, states, seconds, initialized_s?}. live: what
+    the phase is (kind, label, phase, blank), for `duettat view`."""
     k = ready_icl(stopped, keeper)
     out: dict = {"states": []}
     with icl.Client(host, port or icl.PORT, timeout_s=10.0) as c:
@@ -115,6 +130,10 @@ def run_phase(sets: list[dict], stopped, timeout_s: float = 600.0, poll_s: float
             if not r.ok:
                 raise RuntimeError(f"ICL refused {cmd.split()[0]}: " + "; ".join(r.errors or r.values))
         offset = data.stat().st_size if data.exists() else 0
+        expected = sum(int(s.get("SCAN_COUNT") or 0) for s in sets)
+        info = {**(live or {}), "file": str(data), "offset": offset, "expected": expected, "started": time.time(),
+                "done": False}
+        write_live(info)
         t0 = time.monotonic()
         r = c.ask("inst_acqStart")
         if not r.ok:
@@ -146,9 +165,11 @@ def run_phase(sets: list[dict], stopped, timeout_s: float = 600.0, poll_s: float
                     raise RuntimeError(f"ICL still {state!r} after {timeout_s:g} s")
                 time.sleep(poll_s)
         except Stopped as ex:
+            write_live({**info, "done": True, "stopped": str(ex)})
             out["stopped_state"] = stop(c)
             raise Stopped(f"{ex}: ICL stopped ({out['stopped_state']})") from ex
-        except Exception:
+        except Exception as ex:
+            write_live({**info, "done": True, "stopped": f"{type(ex).__name__}: {ex}"})
             out["stopped_state"] = stop(c)
             raise
     out["seconds"] = round(time.monotonic() - t0, 1)
@@ -167,7 +188,7 @@ def run_phase(sets: list[dict], stopped, timeout_s: float = 600.0, poll_s: float
     with open(data, "rb") as f:
         f.seek(offset)
         pts = acquire.points(f.read())
-    expected = sum(int(s.get("SCAN_COUNT") or 0) for s in sets)
+    write_live({**info, "done": True})
     if len(pts) != expected:
         raise RuntimeError(f"{len(pts)} points read from ICL's data channel, {expected} expected")
     out["points"] = pts

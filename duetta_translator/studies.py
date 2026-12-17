@@ -19,7 +19,7 @@ GO_AHEAD_KINDS: tuple = MEASURE_KINDS       # a person puts the cuvette in, clos
 # What a chat gets of the results (labt's compact): lists over 30 items cut to 30 evenly spaced ones, unless named here
 # (tables: every row counts), by key ("table") or dotted path ("results.*.peaks"); CUT_IN_CHAT "series" cuts only
 # lists of numbers, of rows of numbers or of records of numbers, whatever their names (instront 2026.12.12).
-WHOLE_IN_CHAT: tuple = ()
+WHOLE_IN_CHAT: tuple = ("results.*.spectrum",)  # an absorbance spectrum whole: the chat can plot it (Nicola, 2026-12-17)
 CUT_IN_CHAT = "all"
 # A line of this instrument's own after labt's reporting note, in every `instrument` and `study_status` answer
 # (labt 2026.12.16.1: chats linked values of their own accord despite the instructions; the note travels with them).
@@ -33,7 +33,9 @@ REPORTING_RULES = """\
   Ref. and Abs. Detector), its units nm, µA, °C, its words ICL's ("Open", "Closed", "Idle"). Do not rename a part.
 - Each value by itself holds for a detector's µA beside a closed shutter too: duettat does not know why a value is
   what it is.
-- An error may be in ICL's words as well as EzSpec's: give either as returned."""
+- An error may be in ICL's words as well as EzSpec's: give either as returned.
+- An absorbance result's `spectrum` comes whole (nm, A): offer to plot it (A against nm); the file named in the result
+  holds every reading."""
 
 FORMAT = {
     "kinds": {

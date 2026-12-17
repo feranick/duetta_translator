@@ -56,8 +56,9 @@ def _readings(points: list[dict]) -> list[dict]:
 def measure_blank(inst, study: dict, stopped) -> dict:
     p = params(study)
     scan, dark = phases(p)
-    s = inst.measure(scan, stopped)
-    d = inst.measure(dark, stopped)
+    ctx = {"kind": "blank", "label": study.get("label") or "blank"}
+    s = inst.measure(scan, stopped, {**ctx, "phase": "scan"})
+    d = inst.measure(dark, stopped, {**ctx, "phase": "dark"})
     bid = time.strftime("%Y%m%d_%H%M%S")
     blank = {"id": bid, "time": time.time(), "params": p, "label": study.get("label") or "blank",
              "points": _readings(s["points"]), "dark": _readings(d["points"])[0]}
@@ -91,8 +92,9 @@ def measure_sample(inst, study: dict, stopped) -> dict:
     b = find_blank(study.get("blank"))
     p = b["params"]
     scan, dark = phases(p)
-    s = inst.measure(scan, stopped)
-    d = inst.measure(dark, stopped)
+    ctx = {"kind": "absorbance", "label": study.get("label") or "sample", "blank": b["id"]}
+    s = inst.measure(scan, stopped, {**ctx, "phase": "scan"})
+    d = inst.measure(dark, stopped, {**ctx, "phase": "dark"})
     sample = _readings(s["points"])
     sdark = _readings(d["points"])[0]
     # each ratio less its own run's dark (EzSpec: one dark per run; the blank's dark kept with it)

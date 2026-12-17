@@ -1,0 +1,86 @@
+"""viewer.py: what the view window draws (labt's, to come: `duettat view`), the spectrum live as it is measured.
+
+As ls6t's status window draws its latest spectrum (Nicola, 2026-12-17: beside the session window, not in it; the
+window itself is every translator's, so labt's: planning.md). While a
+phase runs, its points as they arrive: the session window records ICL's data channel (iclhost.py) and the phase says
+where it began in that record (measure.write_live: `DUETTAT_HOME/icl/live.json`); a sample's scan is drawn as its
+absorbance against its blank as the points come (less the blank's dark until its own is read), a blank's (and any
+dark's) as its two detectors. Otherwise the newest finished spectrum: a sample's A, or a blank's detectors (the CSVs
+in DUETTAT_OUT/spectra).
+
+Read only: it reads files, never ICL or the instrument. `collect()` gathers what is drawn, without tkinter (tested):
+{title, unit, series: [{name, x, y}], points, expected, live, time, note?, file?}.
+"""
+from __future__ import annotations
+
+import csv
+import math
+import time
+from pathlib import Path
+
+from lab_translator import store
+
+from . import acquire, measure, spectra
+
+def _series_live(info: dict) -> dict:
+    if info.get("points") is not None:                       # the simulator writes its points whole
+        pts = info["points"]
+    else:
+        try:
+            with open(info["file"], "rb") as f:
+                f.seek(int(info.get("offset") or 0))
+                pts = acquire.points(f.read())
+        except (OSError, KeyError):
+            pts = []
+    out = {"title": f"{info.get('label') or info.get('kind') or 'phase'}: {info.get('phase') or 'scan'}"
+                    f" {'(measuring)' if not info.get('done') else '(done)' if not info.get('stopped') else '(stopped)'}",
+           "points": len(pts), "expected": info.get("expected"), "live": not info.get("done"),
+           "time": time.strftime("%H:%M:%S", time.localtime(info.get("started") or time.time()))}
+    if info.get("kind") == "absorbance" and info.get("phase") == "scan" and info.get("blank") and pts:
+        try:
+            b = spectra.find_blank(info["blank"])
+            d = b["dark"]
+            ratio_b = {q["nm"]: (q["abs_ua"] - d["abs_ua"]) / (q["ref_ua"] - d["ref_ua"]) for q in b["points"]}
+            xs, ys = [], []
+            for p in pts:
+                rb = ratio_b.get(p["nm"])
+                r = (p["abs_ua"] - d["abs_ua"]) / (p["ref_ua"] - d["ref_ua"]) if p["ref_ua"] != d["ref_ua"] else None
+                if rb and r and r / rb > 0:
+                    xs.append(p["nm"])
+                    ys.append(-math.log10(r / rb))
+            out.update(unit="A", series=[{"name": "A", "x": xs, "y": ys}],
+                       note="live A uses the blank's dark; the result uses this run's own")
+            return out
+        except (RuntimeError, KeyError, ZeroDivisionError, TypeError):
+            pass
+    out.update(unit="µA", series=[{"name": "reference", "x": [p["nm"] for p in pts], "y": [p["ref_ua"] for p in pts]},
+                                  {"name": "absorbance detector", "x": [p["nm"] for p in pts],
+                                   "y": [p["abs_ua"] for p in pts]}])
+    return out
+
+
+def _series_file(path: Path) -> dict:
+    rows = list(csv.DictReader(open(path)))
+    x = [float(r["nm"]) for r in rows]
+    out = {"title": path.stem, "points": len(rows), "live": False,
+           "time": time.strftime("%H:%M:%S", time.localtime(path.stat().st_mtime))}
+    if rows and "A" in rows[0]:
+        pairs = [(a, float(r["A"])) for a, r in zip(x, rows) if r.get("A") not in (None, "")]
+        out.update(unit="A", series=[{"name": "A", "x": [a for a, _ in pairs], "y": [b for _, b in pairs]}])
+    else:
+        out.update(unit="µA", series=[{"name": "reference", "x": x, "y": [float(r["ref_ua"]) for r in rows]},
+                                      {"name": "absorbance detector", "x": x, "y": [float(r["abs_ua"]) for r in rows]}])
+    return out
+
+
+def collect() -> dict:
+    """What the window draws now: the running phase (live) when one is, else the newest finished spectrum."""
+    info = store.read_json(measure.live_path()) or {}
+    files = sorted(spectra.spectra_dir().glob("*.csv"), key=lambda p: p.stat().st_mtime) \
+        if spectra.spectra_dir().exists() else []
+    newest = files[-1] if files else None
+    if info and not info.get("done") and time.time() - float(info.get("updated") or 0) < 3600:
+        return _series_live(info)
+    if newest is not None:
+        return {**_series_file(newest), "file": str(newest)}
+    return {"title": "no spectrum yet", "series": [], "points": 0, "live": False}

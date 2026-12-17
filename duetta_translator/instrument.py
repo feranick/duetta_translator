@@ -59,7 +59,7 @@ class Instrument:
             time.sleep(min(0.1, max(0.0, end - time.monotonic())))
         return {"waited_s": float(seconds)}
 
-    def measure(self, sets: list[dict], stopped) -> dict:
+    def measure(self, sets: list[dict], stopped, live: dict | None = None) -> dict:
         """One phase (acq.py's sets) run and read: {points: [{nm, ref_ua, abs_ua, ...}], seconds, states}. The
         Duetta moves, its shutters open: only for studies of GO_AHEAD_KINDS."""
         raise NotImplementedError
@@ -118,7 +118,7 @@ class Simulated(Instrument):
             raise
 
 
-    def measure(self, sets: list[dict], stopped) -> dict:
+    def measure(self, sets: list[dict], stopped, live: dict | None = None) -> dict:
         """Points as an ICL phase gives them: the wavelengths the sets scan, detector values from a smooth lamp
         curve (R8's water: about 0.25-1.1 µA), the dark at 180 nm small; sim_measure_s: how long a phase lasts."""
         import math
@@ -145,6 +145,8 @@ class Simulated(Instrument):
                 raise Stopped("STOP: ICL stopped (simulated)")
             time.sleep(0.01)
         self._write(excitation_wavelength_nm=pts[-1]["nm"] if pts else st.get("excitation_wavelength_nm"))
+        from .measure import write_live
+        write_live({**(live or {}), "points": pts, "expected": len(pts), "started": time.time(), "done": True})
         return {"points": pts, "seconds": float(st.get("sim_measure_s", 0.05)), "states": []}
 
 
@@ -256,9 +258,9 @@ class Duetta(Instrument):
         return out
 
 
-def _measure(self, sets: list[dict], stopped) -> dict:
+def _measure(self, sets: list[dict], stopped, live: dict | None = None) -> dict:
     from . import measure
-    return measure.run_phase(sets, stopped)
+    return measure.run_phase(sets, stopped, live=live)
 
 
 Duetta.measure = _measure                       # measure.py: ICL's acquisition, the session window's data channel
