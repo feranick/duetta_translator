@@ -62,7 +62,8 @@ def _series_live(info: dict) -> dict:
 
 
 def _series_file(path: Path) -> dict:
-    rows = list(csv.DictReader(open(path)))
+    with open(path, encoding="utf-8", newline="") as fh:
+        rows = list(csv.DictReader(fh))
     x = [float(r["nm"]) for r in rows]
     out = {"title": path.stem, "points": len(rows), "live": False,
            "time": time.strftime("%H:%M:%S", time.localtime(path.stat().st_mtime))}

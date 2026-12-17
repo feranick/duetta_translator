@@ -73,7 +73,7 @@ def _csv(path: Path, rows: list[dict], cols: list[str]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     lines = [",".join(cols)] + [",".join("" if r.get(c) is None else f"{r[c]:.6g}" if isinstance(r[c], float)
                                          else str(r[c]) for c in cols) for r in rows]
-    path.write_text("\n".join(lines) + "\n")
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
 def _readings(points: list[dict]) -> list[dict]:

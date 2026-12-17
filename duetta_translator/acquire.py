@@ -269,13 +269,13 @@ def _done(out: dict, folder: Path, reader, ok: bool, errors: list[str], linger_s
         out["binary"]["packets"] = len(parsed["packets"])
         out["binary"]["kinds"] = sorted({(p["kind"], p["element_type"]) for p in parsed["packets"]})
         out["binary"]["stopped_at"] = parsed.get("stopped_at")
-        (folder / "packets.json").write_text(json.dumps(parsed, indent=1))
+        (folder / "packets.json").write_text(json.dumps(parsed, indent=1), encoding="utf-8")
         pts = points(bytes(reader.data))
         out["binary"]["points"] = len(pts)
         if pts:
             lines = ["point,nm,ref_ua,abs_ua,aux,ms"] + [f"{p['point']},{p['nm']},{p['ref_ua']:.6g},{p['abs_ua']:.6g},"
                                                           f"{p['aux']:.6g},{p['ms']}" for p in pts]
-            (folder / "points.csv").write_text("\n".join(lines) + "\n")
-    (folder / "result.json").write_text(json.dumps(out, indent=1))
+            (folder / "points.csv").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    (folder / "result.json").write_text(json.dumps(out, indent=1), encoding="utf-8")
     out["folder"] = str(folder)
     return out
