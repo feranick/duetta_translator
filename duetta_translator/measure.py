@@ -71,17 +71,40 @@ def stop(c: icl.Client, settle_s: float = 15.0, poll_s: float = 0.5) -> str | No
     return st
 
 
+def fresh_channel(init_started: float, idle_at: float, stopped, keeper=iclhost.read_state, wait_s: float = 20.0,
+                  poll_s: float = 0.5) -> dict:
+    """The keeper's state once it has looked again after the initialization (idle_at, time.time()) and holds a data
+    channel opened since the initialization began: ICL drops its binary connection while it initializes (M2,
+    2026-12-17 11:31:51, after the initialization's reference reading), and the session window takes it again at its
+    next look (every few seconds)."""
+    end = time.monotonic() + wait_s
+    while True:
+        k = keeper()
+        ch = k.get("channel") or {}
+        if (float(k.get("updated") or 0) > idle_at + 1.0 and ch.get("alive")
+                and float(ch.get("since") or 0) > init_started):
+            return k
+        if stopped():
+            raise Stopped("STOP")
+        if time.monotonic() > end:
+            raise RuntimeError(f"the session window did not take ICL's data channel again within {wait_s:g} s of the "
+                               "initialization: send the request again")
+        time.sleep(poll_s)
+
+
 def run_phase(sets: list[dict], stopped, timeout_s: float = 600.0, poll_s: float = 0.5, host: str = "127.0.0.1",
               port: int | None = None, keeper=iclhost.read_state, tail_s: float = 1.5) -> dict:
     """One phase (its sets, one method index) run and read: {points, states, seconds, initialized_s?}."""
     k = ready_icl(stopped, keeper)
-    data = Path(k["channel"]["file"])
     out: dict = {"states": []}
     with icl.Client(host, port or icl.PORT, timeout_s=10.0) as c:
         state = c.ask("inst_getInstState").value
         if state == "Unknown":
+            t_init = time.time()
             out.update(initialize(c, stopped))
+            k = fresh_channel(t_init, time.time(), stopped, keeper)
             state = c.ask("inst_getInstState").value
+        data = Path(k["channel"]["file"])
         if state != "Idle":
             raise RuntimeError(f"ICL's state is {state!r}, not 'Idle': another acquisition? nothing sent")
         if lid(c) != "Closed":
@@ -129,11 +152,15 @@ def run_phase(sets: list[dict], stopped, timeout_s: float = 600.0, poll_s: float
             out["stopped_state"] = stop(c)
             raise
     out["seconds"] = round(time.monotonic() - t0, 1)
+    now = (keeper().get("channel") or {}).get("file")
+    if now and Path(now) != data:
+        raise RuntimeError("the session window took ICL's data channel again during the scan: its data are not whole;"
+                           " send the request again")
     pts, size, waited = [], -1, 0.0
     while waited <= tail_s * 4:                     # the last packets after Idle (the session window appends them)
         time.sleep(tail_s / 2)
         waited += tail_s / 2
-        now = data.stat().st_size
+        now = data.stat().st_size if data.exists() else 0
         if now == size:
             break
         size = now

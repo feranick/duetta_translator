@@ -233,7 +233,7 @@ def question_text(names: list[str], studies: dict) -> str:
         what = "the blank" if s.get("kind") == "blank" else "the sample"
         if s.get("label"):
             what += f" ({s['label']})"
-        parts.append(f"{n}: {what}")
+        parts.append(what)
     return ("Put " + "; ".join(parts) + " in the cuvette holder and close the sample lid. duettat will then move the "
             "Duetta's monochromator and filter wheels, open its shutters and measure (initializing it first if "
             "needed: its motors home). Ready? Answer yes or no.")

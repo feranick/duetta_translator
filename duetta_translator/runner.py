@@ -153,6 +153,9 @@ def run(folder) -> dict:
                 restored = {"error": f"{type(ex).__name__}: {ex}"}
             try:                                    # what still differs, whoever changed it
                 left = statecompare.changes(before, inst.snapshot(), ignore=inst.VOLATILE)
+                # duettat: a value unreadable before (ICL not yet initialized: M2, 2026-12-17, 80 "changes") has not
+                # changed, it became readable
+                left = {k: v for k, v in left.items() if not (isinstance(v, (list, tuple)) and v and v[0] is None)}
             except Exception as ex:  # noqa: BLE001
                 left = {"(could not read it again)": [None, f"{type(ex).__name__}: {ex}"[:200]]}
         lock.release(req["id"])

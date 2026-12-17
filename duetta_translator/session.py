@@ -72,8 +72,9 @@ class Panel:
             ch = k.get("channel") or {}
             who = ("EzSpec's" if k.get("ezspec") else "started by duettat" if k.get("started_by_duettat")
                    else "running")
+            note = k.get("note") if k.get("note") and k.get("note") != f"ICL {who}" else ""
             rows.append(["ICL for measuring", f"{who}; data channel {'held' if ch.get('alive') else 'not held'}"
-                         + (f" ({k['note']})" if k.get("note") else "")])
+                         + (f" ({note})" if note else "")])
         t = (inst.get("live") or {}).get("ccd_temperature_c")
         if isinstance(t, (int, float)):
             rows.append(["CCD", f"{t:g} °C"])

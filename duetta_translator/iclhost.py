@@ -100,6 +100,7 @@ class _Channel:
         self.sock.settimeout(0.5)
         self.error: str | None = None
         self.bytes = 0
+        self.since = time.time()
         self._stop = threading.Event()
         self.thread = threading.Thread(target=self._run, daemon=True, name="duettat-icl-binary")
         self.thread.start()
@@ -178,7 +179,7 @@ class Keeper:
                 return
             self.proc = self._start()
             self.started_at = time.time()
-            self.note = "ICL started by duettat"
+            self.note = "starting ICL"
             return
         self.state = state
         if self.channel is None or not self.channel.alive:
@@ -188,7 +189,7 @@ class Keeper:
             _prune()
             path = folder() / time.strftime("binary_%Y%m%d_%H%M%S.bin")
             self.channel = _Channel(path, self._port)
-            self.note = self.note or "data channel held"
+            self.note = ""
 
     def _drop(self, why: str):
         if self.channel is not None:
@@ -201,7 +202,8 @@ class Keeper:
               "ezspec": getattr(self, "ezspec", []), "icl_state": getattr(self, "state", None),
               "started_by_duettat": self.proc is not None and self.proc.poll() is None,
               "icl_pid": getattr(self.proc, "pid", None),
-              "channel": ({"file": str(ch.path), "bytes": ch.bytes, "alive": ch.alive, "error": ch.error}
+              "channel": ({"file": str(ch.path), "bytes": ch.bytes, "alive": ch.alive, "error": ch.error,
+                           "since": ch.since}
                           if ch is not None else None)}
         try:
             folder().mkdir(parents=True, exist_ok=True)

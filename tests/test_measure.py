@@ -50,9 +50,12 @@ def _icl(states, lid=b"Closed"):
     return f
 
 
-def _keeper(path, ez=(), fresh=True, alive=True):
-    return lambda: {"fresh": fresh, "ezspec": list(ez), "note": "",
-                    "channel": {"file": str(path), "alive": alive} if alive is not None else None}
+def _keeper(path, ez=(), fresh=True, alive=True, since=None):
+    """A session window keeping ICL: it looks every call (updated now); its channel opened at `since` (default: now,
+    as if just taken again)."""
+    return lambda: {"fresh": fresh, "ezspec": list(ez), "note": "", "updated": time.time() + 2,
+                    "channel": {"file": str(path), "alive": alive, "since": time.time() if since is None else since}
+                    if alive is not None else None}
 
 
 def _feed(f, path, data):
@@ -145,7 +148,7 @@ def test_keeper_starts_icl_only_with_ezspec_closed(monkeypatch, tmp_path):
     assert started == [] and "EzSpec is open" in st["note"] and st["channel"] is None
     k._ezspec = lambda: []
     st = k.tick()
-    assert started == [1] and st["note"] == "ICL started by duettat"
+    assert started == [1] and st["note"] == "starting ICL"
 
 
 def test_keeper_holds_the_data_channel_and_records_it(tmp_path):
@@ -246,3 +249,45 @@ def test_old_records_are_pruned(tmp_path):
     assert sorted(p.name for p in iclhost.folder().glob("binary_*.bin")) == [
         f"binary_2026121{i}_000000.bin" for i in (3, 4, 5, 6)]
 
+
+def test_after_initializing_waits_for_the_channel_taken_again(tmp_path):
+    # M2 (2026-12-17 11:31): ICL dropped its binary connection while it initialized; the session window took it again
+    # 4 s later, into a new record; the scan had begun: 13 of 251 points lost, duettat read the old record (0 points)
+    old, new = tmp_path / "old.bin", tmp_path / "new.bin"
+    t0 = time.time()
+    calls = {"n": 0}
+
+    def keeper():
+        calls["n"] += 1
+        if "inst_initialize" not in f.seen or calls["n"] < 4:     # before, and the first looks after: the old one
+            return {"fresh": True, "ezspec": [], "updated": time.time() - 3,
+                    "channel": {"file": str(old), "alive": True, "since": t0 - 100}}
+        return {"fresh": True, "ezspec": [], "updated": time.time() + 2,
+                "channel": {"file": str(new), "alive": True, "since": time.time()}}
+    f = _icl(["Unknown", "Idle", "Idle", "Prepped", "LMB_Running", "Stopped", "Idle"])
+    _feed(f, new, _phase_bytes(SETS))
+    try:
+        out = measure.run_phase(SETS, lambda: False, poll_s=0.01, port=f.port, keeper=keeper, tail_s=0.05)
+    finally:
+        f.close()
+    assert len(out["points"]) == 5 and calls["n"] >= 4
+
+
+def test_a_channel_taken_again_during_the_scan_is_said(tmp_path):
+    old, new = tmp_path / "old.bin", tmp_path / "new.bin"
+    state = {"file": old}
+
+    def keeper():
+        return {"fresh": True, "ezspec": [], "updated": time.time(),
+                "channel": {"file": str(state["file"]), "alive": True, "since": time.time()}}
+    f = _icl(["Idle", "Prepped", "LMB_Running", "LMB_Running", "LMB_Running", "Stopped", "Idle"])
+
+    def swap():                                          # taken again once the phase is loaded: during the scan
+        until(lambda: "inst_acqReset" in f.seen, timeout=10, every=0.001)
+        state["file"] = new
+    threading.Thread(target=swap, daemon=True).start()
+    try:
+        with pytest.raises(RuntimeError, match="took ICL's data channel again during the scan"):
+            measure.run_phase(SETS, lambda: False, poll_s=0.01, port=f.port, keeper=keeper, tail_s=0.05)
+    finally:
+        f.close()

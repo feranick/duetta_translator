@@ -241,3 +241,19 @@ its rows should say "ICL for measuring: started by duettat; data channel held". 
 | M4 | An `absorbance` request; STOP in the session window during its scan | `inst_acqStop`, ICL stopped, the request "stopped"; ICL still running and its channel held (the window's rows) | yes |
 | M5 | An `absorbance` request with the lid open when Yes is pressed; then another, opening the lid during the scan | refused before anything moves ("lid is open"); stopped when the lid opens | yes |
 | M6 | EzSpec opened while the session window keeps ICL | EzSpec ends duettat's ICL (R12); the rows say "EzSpec's"; a measuring request is refused ("EzSpec is open"), a reading still works; EzSpec closed again: duettat's ICL back within seconds | no |
+
+**M1 passed** (2026.12.16.21, 2026-12-17 11:24-11:29): EzSpec closed, the session window opened: its rows "ICL for
+measuring: started by duettat; data channel held"; no ICL window; `duettat instrument`: reachable, not ready,
+"Unknown", the reason "not initialized ... duettat's first measurement, under its go-ahead".
+
+**M2 failed** (11:30-11:33, request 20261217_113047_967_a041): the chat (a new one) set up the blank (300-800 nm, 2 nm,
+0.05 s, 5 nm, "water"), showed the go-ahead's question word for word, said it cannot answer it, and waited; Yes in the
+session window at 11:31. ICL initialized and ran the whole scan (its lmb: point 251; the monochromator at 300 nm),
+but duettat read "0 points ... 251 expected". The session window's records (`DUETTAT_HOME/icl`): ICL **dropped its
+binary connection during the initialization** (the record of 11:28:31 ends at 11:31:51, after the initialization's
+`lmb::acqStart` and its reference reading); the session window took it again at its next look, 11:31:59, into a new
+record, after the scan had begun: 238 of the 251 points there; duettat had read the old record. And `left_changed`
+listed 80 values: everything unreadable while ICL was not initialized, now readable. 2026.12.17.1: after an
+initialization the phase waits for the session window's next look and a data channel taken since the initialization
+began; a channel taken again during a scan is said (the data not whole); a value that was unreadable before is not
+"left changed"; the go-ahead's question without the study's name ("Put the blank (water) in ...").
