@@ -305,3 +305,13 @@ when it starts; the PC's update does not restart it). After quitting and reopeni
 pink sample's page with `get_file` and showed it as an interactive page; the file it showed is duettat's as written
 (its checksum 0a0e1734 matches; 151 points; made by duettat 2026.12.17.5, labt 2026.12.17.4's plotpage). **After each
 update at the PC, quit and reopen the Claude app** (connect.txt says so too).
+
+**2026.12.17.9 at the Duetta** (14:55-15:04): a blank 250-1000 nm, 5 nm (20261217_145522_272_c027): its result
+`too_little_light_nm` [[250, 290]], the chat said so plainly and offered the plot page. The view: first an old window
+(labt 2026.12.17.4's, opened before the update: one per account, reopening brought it forward; closed and reopened,
+labt 2026.12.17.5's); then a blank drawn live ("110 of 151 points (measuring)"), the box zoom (415-531 nm), marks
+with their differences, peaks above a threshold and the readout: all as asked. pink_sample against the blank
+20261217_150108 (20261217_150302_731_01aa): 151 points, `no_absorbance_nm` [[250, 290]] with the reason ("the blank
+lets too little light through (under 1% of its most)"), A from 295 nm (0.539) to 1000 nm (0.600), maxima near 310 nm
+(0.577) and 540-545 nm (0.588); the view's curve from 295 nm; no `left_changed`. labt asked: the update ends the view
+window, and an old view window says so.

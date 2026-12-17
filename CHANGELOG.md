@@ -38,3 +38,4 @@
 | 2026.12.17.7 | labt 2026.12.17.5 (`copier update`, no conflict): the view window has the plot page's tools (the readout, zoom, marks with their differences, peaks above a threshold, the legend), as Nicola asked at the Duetta. |
 | 2026.12.17.8 | TESTING.md: the plot page shown interactive in the chat, duettat's as written (its checksum), once the Claude app was restarted to load `get_file`. No change to the code. |
 | 2026.12.17.9 | UTF-8 named where duettat writes and reads its own files (the spectra CSVs, `icl-acquire`'s JSON and CSV, the view's CSV): on Windows a file read without an encoding is cp1252 (labt 2026.12.17.6's plot-page test). duettat's measuring tests pass with Python's strict encoding check. |
+| 2026.12.17.10 | TESTING.md: 2026.12.17.9 at the Duetta: the blank's and the sample's low-light range said (250-290 nm), the sample's A from 295 nm; the view live, its zoom, marks, peaks and readout. No change to the code. |
