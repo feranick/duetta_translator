@@ -236,3 +236,13 @@ def test_a_sample_less_transmitting_gives_positive_absorbance(chat_answers):
     s = _yes(api.run_studies({"s": {"kind": "absorbance"}}, wait_s=0, inline=True))
     a = [p["A"] for p in s["results"]["s"]["spectrum"]]
     assert all(abs(x - (-math.log10(0.1 * 0.9 / 0.9))) < 0.05 for x in a) or all(x > 0.9 for x in a)
+
+
+def test_old_records_are_pruned(tmp_path):
+    iclhost.folder().mkdir(parents=True, exist_ok=True)
+    for i in range(7):
+        (iclhost.folder() / f"binary_2026121{i}_000000.bin").write_bytes(b"x")
+    iclhost._prune()
+    assert sorted(p.name for p in iclhost.folder().glob("binary_*.bin")) == [
+        f"binary_2026121{i}_000000.bin" for i in (3, 4, 5, 6)]
+

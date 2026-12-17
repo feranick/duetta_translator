@@ -150,8 +150,9 @@ class Simulated(Instrument):
 
 HOLDERS = {"1": "Standard Single Cuvette Holder", "3": "universal tray"}   # plate_type: EzSpec's name (screen,
 #                                                                         2026-12-16), the -UNI tray (the slide runs)
-NOT_OPEN = ("ICL does not answer on 127.0.0.1:25000: EzSpec's acquisition window is not open. At the PC: open EzSpec "
-            "and click EZ (ICL starts with it, and initializes the Duetta)")
+NOT_OPEN = ("ICL does not answer on 127.0.0.1:25000: neither EzSpec's acquisition window nor duettat's session window "
+            "runs it now. At the PC: the session window (Start > duettat > duettat session; it starts ICL for duettat "
+            "within seconds when EzSpec is closed), or open EzSpec and click EZ (ICL starts with it)")
 
 
 def _xml(values: list[str]) -> dict:

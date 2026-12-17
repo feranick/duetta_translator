@@ -78,6 +78,19 @@ def icl_answers(timeout_s: float = 3.0) -> str | None:
         return None
 
 
+KEEP_FILES = 5                  # the records kept: a measurement reads only the current one
+
+
+def _prune(keep: int = KEEP_FILES) -> None:
+    """The oldest records removed, the newest `keep` - 1 kept (a new one is about to begin): ICL also sends its log
+    lines on the channel, so a record grows while ICL runs."""
+    for p in sorted(folder().glob("binary_*.bin"))[:-(keep - 1) or None]:
+        try:
+            p.unlink()
+        except OSError:
+            pass
+
+
 class _Channel:
     """ICL's binary channel, held: every byte appended to `path` as it comes (a thread)."""
 
@@ -172,6 +185,7 @@ class Keeper:
             if self.channel is not None:
                 self.note = f"data channel lost ({self.channel.error}): taken again"
             folder().mkdir(parents=True, exist_ok=True)
+            _prune()
             path = folder() / time.strftime("binary_%Y%m%d_%H%M%S.bin")
             self.channel = _Channel(path, self._port)
             self.note = self.note or "data channel held"

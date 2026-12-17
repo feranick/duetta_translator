@@ -62,6 +62,7 @@ def test_ezspec_closed_says_what_to_open(monkeypatch):
     s.close()
     st = instrument.Duetta(port=port, timeout_s=1).status()
     assert not st["reachable"] and "EzSpec" in st["why"] and "click EZ" in st["why"]
+    assert "session window" in st["why"]                 # option 2: it starts ICL with EzSpec closed (2026.12.16.21)
 
 
 def test_a_reading_from_a_request(icl, monkeypatch):

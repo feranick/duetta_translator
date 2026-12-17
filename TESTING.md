@@ -236,7 +236,7 @@ its rows should say "ICL for measuring: started by duettat; data channel held". 
 | # | Do | Expect | Person at the Duetta |
 |---|---|---|---|
 | M1 | The session window open, EzSpec closed: watch its rows for 15 s; then `duettat instrument` | ICL started by duettat (no window of its own), data channel held; `instrument`: reachable, not ready, "Unknown": not initialized | no |
-| M2 | The chat: a `blank` study (300-800 nm, label water), its own request; the go-ahead answered Yes in the session window, the water in, the lid closed | ICL initialized first (about 21 s), the blank's scan (about 31 s) and its dark; the result: the blank's id, 251 points, the readings' file | yes |
+| M2 | The chat: a `blank` study (300-800 nm, label water), its own request; the go-ahead answered Yes in the session window, the water in, the lid closed | ICL initialized first (about 21 s), the blank's scan (about 31 s) and its dark; the result: the blank's id, 251 points, the readings' file; `left_changed` lists what the initialization and the scan left (ICL's state, the monochromator, the wheels): read it, it may say more than needed | yes |
 | M3 | The chat: an `absorbance` study, label the sample; Yes, the sample in | the spectrum against M2's blank; against EzSpec's own run of the same two cuvettes (EzSpec's absorbance within a few mA) | yes |
 | M4 | An `absorbance` request; STOP in the session window during its scan | `inst_acqStop`, ICL stopped, the request "stopped"; ICL still running and its channel held (the window's rows) | yes |
 | M5 | An `absorbance` request with the lid open when Yes is pressed; then another, opening the lid during the scan | refused before anything moves ("lid is open"); stopped when the lid opens | yes |
