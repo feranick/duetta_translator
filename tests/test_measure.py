@@ -340,3 +340,25 @@ def test_blank_and_absorbance_write_their_plot_pages(chat_answers):
         got = api.get_file(st["request"], res["plot_file"])
         assert got["ok"]
     assert "absorbance: A" in api.get_file(s["request"], "s/plot.html")["text"]
+
+
+def test_no_absorbance_where_the_blank_lets_too_little_through():
+    # 2026-12-17 14:11: a 250-1000 nm blank at its dark below 290 nm; the sample's A there was noise (-0.08 to 0.60)
+    dark = {"ref_ua": 0.008, "abs_ua": 0.0069}
+    blank = [{"nm": nm, "ref_ua": r, "abs_ua": a} for nm, r, a in
+             ((280, 0.278, 0.0074), (285, 0.328, 0.0085), (290, 0.390, 0.0144), (295, 0.456, 0.0390),
+              (300, 0.520, 0.1411), (500, 1.0, 1.9999))]
+    assert spectra.low_light(blank, dark) == {280, 285, 290}
+    assert spectra._ranges({280, 285, 290}) == [[280, 290]]
+
+
+def test_view_keeps_the_scan_while_the_dark_is_read(tmp_path):
+    from duetta_translator import viewer
+    rec = tmp_path / "binary.bin"
+    rec.write_bytes(_phase_bytes(SETS))
+    measure.write_live({"kind": "blank", "label": "water", "phase": "scan", "file": str(rec), "offset": 0,
+                        "expected": 5, "started": time.time(), "done": True})
+    measure.write_live({"kind": "blank", "label": "water", "phase": "dark", "file": str(rec), "offset": rec.stat().st_size,
+                        "expected": 1, "started": time.time(), "done": False})
+    v = viewer.collect()
+    assert "the dark" in v["title"] and v["series"][0]["x"] == [704, 702, 700, 698, 696]

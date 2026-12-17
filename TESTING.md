@@ -289,3 +289,12 @@ opened it.
 channel not held (EzSpec is open (developermode.exe): its own ICL)", readings through EzSpec's ICL (Idle, 350 nm);
 EzSpec closed: duettat's ICL started again and its channel held; the next request initialized it (21.3 s) and
 measured. **Phase 3 passed** (2026-12-17).
+
+**The view and the range** (2026.12.17.5, 14:11-14:16): `duettat view` drew a 250-1000 nm, 5 nm blank (water) and
+pink_sample live as they were scanned, each finished spectrum after (it cleared at each phase's start: the dark's
+one point; 2026.12.17.6 keeps the scan drawn). The blank: the xenon lamp's continuum (most near 470 nm) and its lines
+from 820 to 1000 nm; its absorbance detector at its dark (0.0069-0.0085 µA, the dark 0.0069) from 250 to 285 nm,
+0.4 % of its most at 290 nm, 1.6 % at 295, 7 % at 300 (the reference detector had light down to 250 nm: the cuvette
+cuts the UV). The sample's A there: -0.08 at 250 nm, 0.34 to 0.64 from 255 to 290 nm: no absorbance, the ratio of two
+dark readings. Rule since 2026.12.17.6: no A where the blank less its dark is under 1 % of its most. The range
+allowed stays 250-1000 nm (`studies.NM`): the cuvette decides the useful part.

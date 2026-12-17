@@ -97,11 +97,15 @@ def live_path() -> Path:
 
 
 def write_live(info: dict) -> None:
-    """What `duettat view` draws live: the record and where this phase begins in it (or its points, simulated)."""
+    """What `duettat view` draws live: the record and where this phase begins in it (or its points, simulated). A
+    scan's is also kept as live_scan.json: the view keeps drawing it while the dark's one point is read (Nicola,
+    2026-12-17: "the plot was cleared at every start")."""
     from lab_translator import store
     try:
         live_path().parent.mkdir(parents=True, exist_ok=True)
         store.write_json(live_path(), {**info, "updated": time.time()})
+        if info.get("phase") == "scan":
+            store.write_json(live_path().with_name("live_scan.json"), {**info, "updated": time.time()})
     except OSError:
         pass
 

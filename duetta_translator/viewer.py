@@ -41,10 +41,11 @@ def _series_live(info: dict) -> dict:
         try:
             b = spectra.find_blank(info["blank"])
             d = b["dark"]
+            low = spectra.low_light(b["points"], d)
             ratio_b = {q["nm"]: (q["abs_ua"] - d["abs_ua"]) / (q["ref_ua"] - d["ref_ua"]) for q in b["points"]}
             xs, ys = [], []
             for p in pts:
-                rb = ratio_b.get(p["nm"])
+                rb = None if p["nm"] in low else ratio_b.get(p["nm"])
                 r = (p["abs_ua"] - d["abs_ua"]) / (p["ref_ua"] - d["ref_ua"]) if p["ref_ua"] != d["ref_ua"] else None
                 if rb and r and r / rb > 0:
                     xs.append(p["nm"])
@@ -81,6 +82,12 @@ def collect() -> dict:
         if spectra.spectra_dir().exists() else []
     newest = files[-1] if files else None
     if info and not info.get("done") and time.time() - float(info.get("updated") or 0) < 3600:
+        if info.get("phase") == "dark":                  # its one point: the scan just measured stays drawn
+            scan = store.read_json(measure.live_path().with_name("live_scan.json")) or {}
+            if scan and scan.get("label") == info.get("label"):
+                v = _series_live({**scan, "done": True})
+                return {**v, "title": f"{scan.get('label')}: the dark (measuring), after its scan",
+                        "live": True, "expected": None}
         return _series_live(info)
     if newest is not None:
         return {**_series_file(newest), "file": str(newest)}
