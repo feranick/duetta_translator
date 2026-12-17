@@ -1,6 +1,6 @@
 # Building duettat: the guide
 
-duettat was generated from labt's translator template (labt 2026.12.17.4). It already runs, end to end, on a
+duettat was generated from labt's translator template (labt 2026.12.17.5). It already runs, end to end, on a
 simulated instrument: the study format and its validation, a request in its own process, the instrument lock (one
 request at a time, whoever's), the go-ahead of a person before anything moves, STOP, the MCP server, the facility
 mode (policy, usage, sessions, the session window, the admin page) and its own labt-client release. What is left is
@@ -109,7 +109,7 @@ window stays.
 `expected` the window says "n of N points (measuring)". The window, its axes and lines are labt's
 (`lab_translator.viewer`). `collect()` reads files only, as the panel: what a request wrote, a record the bridge or the
 runner keeps while a study runs (duettat: its record of the data channel); it runs in the view window's own process.
-`duettat view --check` says whether Tk opens and `collect()` follows the contract.
+The window has the plot page's tools (labt 2026.12.17.5): the readout, zoom (kept while a scan is live), marks with Δx, Δy and y2/y1, peaks above a threshold, the series toggled; nothing for the translator to add. `duettat view --check` says whether Tk opens and `collect()` follows the contract.
 
 **A plot page per result** (labt 2026.12.17.3, duettat's request; Nicola: "an interactive one (html file) where the user
 can measure peak position, heights"): a kind's result may carry `"plot": {"title", "unit", "x_label", "series":
