@@ -220,6 +220,9 @@ def main(argv=None) -> int:
     p.add_argument("--bandpass", type=float, default=5, help="nm: 1, 2, 3, 5, 10, 20")
     p.add_argument("--timeout", type=float, default=300, help="s")
     p.add_argument("--folder", help="where packets.bin and result.json go (default DUETTAT_OUT/icl-acquire/<time>)")
+    p.add_argument("--from-log", help="an EzSpec run's EzSpec.log: replay its sets instead (--method picks the phase)")
+    p.add_argument("--method", type=int, default=0, help="with --from-log: the method index to replay (0: the scan, "
+                   "1: the dark)")
     p = sub.add_parser("connect", help="the Claude app's entry for another computer: duettat-mcp over SSH")
     p.add_argument("--user", help="the account to log in as (default this one)")
     p.add_argument("--host", help="this PC's name as the other computer reaches it (default its full name)")
@@ -265,7 +268,15 @@ def main(argv=None) -> int:
             import time as _t
             from . import acquire, config
             folder = Path(a.folder) if a.folder else config.out_dir() / "icl-acquire" / _t.strftime("%Y%m%d_%H%M%S")
-            r = acquire.acquire(a.yes, a.range[0], a.range[1], a.step, a.time, a.bandpass, folder, timeout_s=a.timeout)
+            from_sets = None
+            if a.from_log:
+                methods = acquire.sets_from_log(Path(a.from_log).read_text(encoding="utf-8", errors="replace"))
+                if a.method not in methods:
+                    return _out({"ok": False, "errors": [f"no method {a.method} in {a.from_log} (it has "
+                                                         f"{sorted(methods)})"]})
+                from_sets = methods[a.method]
+            r = acquire.acquire(a.yes, a.range[0], a.range[1], a.step, a.time, a.bandpass, folder, timeout_s=a.timeout,
+                                from_sets=from_sets)
             short = {k: v for k, v in r.items() if k not in ("sets",)}
             return _out(short)
         if a.cmd == "icl-init":                            # duettat's own (TESTING.md R7)

@@ -72,14 +72,15 @@ def test_parse_stops_at_a_bad_header():
 
 def test_needs_a_person_and_ezspec_closed(tmp_path):
     assert "--yes" in acquire.acquire(False, 300, 800, 2, 0.05, 5, tmp_path)["errors"][0]
-    r = acquire.acquire(True, 300, 800, 2, 0.05, 5, tmp_path, ezspec_running=["developermode.exe"])
+    r = acquire.acquire(True, 300, 800, 2, 0.05, 5, tmp_path, ezspec_running=["developermode.exe"],
+                        keeper_fresh=False)
     assert not r["ok"] and "EzSpec is open" in r["errors"][0]
 
 
 def test_only_from_idle(tmp_path):
     f = _icl(["Unknown"])
     try:
-        r = acquire.acquire(True, 300, 800, 2, 0.05, 5, tmp_path, port=f.port, ezspec_running=[])
+        r = acquire.acquire(True, 300, 800, 2, 0.05, 5, tmp_path, port=f.port, ezspec_running=[], keeper_fresh=False)
     finally:
         f.close()
     assert not r["ok"] and "icl-init" in r["errors"][0] and "inst_acqStart" not in f.seen
@@ -91,7 +92,7 @@ def test_runs_as_ezspec_ran_and_keeps_the_bytes(tmp_path):
     b = FakeBinary(META + DATA)
     try:
         r = acquire.acquire(True, 300, 800, 2, 0.05, 5, tmp_path, poll_s=0.01, port=f.port, binary_port=b.port,
-                            ezspec_running=[])
+                            ezspec_running=[], keeper_fresh=False)
     finally:
         f.close()
         b.close()
@@ -108,7 +109,7 @@ def test_a_refused_start_stops_the_duetta(tmp_path):
     b = FakeBinary(b"")
     try:
         r = acquire.acquire(True, 300, 800, 2, 0.05, 5, tmp_path, poll_s=0.01, port=f.port, binary_port=b.port,
-                            ezspec_running=[])
+                            ezspec_running=[], keeper_fresh=False)
     finally:
         f.close()
         b.close()
@@ -125,3 +126,40 @@ def test_points_from_r8s_packets():
     assert (p["point"], p["nm"], round(p["ref_ua"], 4), round(p["abs_ua"], 4), round(p["aux"], 3), p["ms"]) == (
         0, 800.0, 0.2454, 0.27, -0.05, 0)
     assert p["settings"]["8"] == "525LP"
+
+
+LOG = """2026-12-17 15:20:34[D] ==== Method Index: 0
+2026-12-17 15:20:34[D] "==== Set #0"
+2026-12-17 15:20:34[D] "        ACQ_PID_METHOD_INDEX(0x0),0"
+2026-12-17 15:20:34[D] "            ACQ_PID_EXC_MONO(0x1),600"
+2026-12-17 15:20:34[D] "             ACQ_PID_COL_CCD(0x80),1"
+2026-12-17 15:20:34[D] "       ACQ_PID_CCD_INTG_TIME(0x98),50000"
+2026-12-17 15:20:34[D] "==== Set #1"
+2026-12-17 15:20:34[D] "            ACQ_PID_EXC_MONO(0x1),430"
+2026-12-17 15:20:34[D] ==== Method Index: 1
+2026-12-17 15:20:34[D] "==== Set #0"
+2026-12-17 15:20:34[D] "        ACQ_PID_METHOD_INDEX(0x0),1"
+2026-12-17 15:20:34[D] "            ACQ_PID_EXC_MONO(0x1),180"
+2026-12-17 15:20:34[D] 261217-152034548,[D],=== Method Index: 0
+2026-12-17 15:20:34[D] ==== Method Index: 0
+2026-12-17 15:20:34[D] "        ACQ_PID_EXC_MONO(0x1),999"
+"""
+
+
+def test_an_ezspec_run_s_sets_from_its_log():
+    # EzSpec's EEM of 2026-12-17 15:20 (shortened): method 0 two sets, method 1 the dark; the second listing ignored
+    m = acquire.sets_from_log(LOG)
+    assert sorted(m) == [0, 1] and len(m[0]) == 2 and m[0][1] == [(1, "430")]
+    assert acquire.log_command(m[0][0]) == "inst_appendAcqSet 0,0,1,600,128,1,152,50000,"
+    assert acquire.log_command(m[1][0]) == "inst_appendAcqSet 0,0,1,180,"           # the method index made 0
+
+
+def test_not_beside_the_session_window(tmp_path):
+    r = acquire.acquire(True, 300, 800, 2, 0.05, 5, tmp_path, ezspec_running=[], keeper_fresh=True)
+    assert not r["ok"] and "session window keeps ICL" in r["errors"][0]
+
+
+def test_records_summarise_new_kinds_of_packets():
+    ccd = struct.pack("<HHHHIII", 0xAA55, 1, 2, 0, 4, 7, 0) + struct.pack("<4H", 600, 610, 620, 630)
+    r = acquire.records(META + DATA + ccd)
+    assert {(x["kind"], x["sub"], x["element_type"]) for x in r} == {(3, 0, 1), (2, 0, 4), (1, 7, 2)}

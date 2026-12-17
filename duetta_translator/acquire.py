@@ -12,6 +12,7 @@ EzSpec takes EzSpec's data away), ICL "Idle". Any error, timeout or Ctrl+C sends
 from __future__ import annotations
 
 import json
+import re
 import signal
 import socket
 import struct
@@ -142,23 +143,94 @@ def _ezspec_running() -> list[str]:
             if (p.get("name") or "").lower() in icl.EZSPEC_PROGRAMS]
 
 
+_LOG_PAIR = re.compile(r'ACQ_PID_\w+\(0x([0-9a-fA-F]+)\),([^"\s]*)')
+
+
+def sets_from_log(text: str) -> dict:
+    """An EzSpec run's sets as its EzSpec.log prints them ("==== Method Index: n", "==== Set #k", then
+    `ACQ_PID_<NAME>(0x<id>),<value>` lines): {method: [[(id, value), ...] per set]}, the first listing only (EzSpec
+    prints them again as ICL loads them). Replayed exactly by `icl-acquire --from-log` (fluorescence, 2026-12-17)."""
+    out: dict = {}
+    method = cur = None
+    for line in text.splitlines():
+        if "==== Method Index:" in line and "[D]" in line and ",[D]," not in line:
+            method = int(line.rsplit(":", 1)[1].strip())
+            if method in out:                                  # the second listing: done
+                break
+            out[method] = []
+            cur = None
+        elif "==== Set #" in line and method is not None:
+            cur = []
+            out[method].append(cur)
+        elif cur is not None:
+            m = _LOG_PAIR.search(line)
+            if m:
+                cur.append((int(m.group(1), 16), m.group(2)))
+    return {k: v for k, v in out.items() if v}
+
+
+def log_command(pairs: list) -> str:
+    """inst_appendAcqSet for (id, value) pairs, ids ascending (ibl.dll's format), the method index made 0."""
+    pairs = sorted((i, "0" if i == 0 else v) for i, v in pairs)
+    return "inst_appendAcqSet " + "".join(f"{i},{v}," for i, v in pairs)
+
+
+def records(data: bytes) -> list[dict]:
+    """Every data packet (kind 1) by its sub-kind (bytes 12-13): count, payload sizes, the first one's start (hex)
+    and, for text, the text: what a new kind of record looks like (the CCD's, 2026-12-17)."""
+    seen: dict = {}
+    i = 0
+    while i + HEADER <= len(data):
+        magic, kind, etype, _f6, count, f12, _f16 = struct.unpack_from("<HHHHIII", data, i)
+        size = SIZE.get(etype)
+        if magic != MAGIC or size is None or count * size > MAX_PAYLOAD:
+            j = data.find(b"\x55\xaa", i + 1)
+            if j < 0:
+                break
+            i = j
+            continue
+        payload = data[i + HEADER:i + HEADER + count * size]
+        i += HEADER + count * size
+        key = (kind, f12 & 0xFFFF, etype)
+        r = seen.setdefault(key, {"kind": kind, "sub": f12 & 0xFFFF, "element_type": etype, "packets": 0, "sizes": set(),
+                                  "first": payload[:48].hex()})
+        r["packets"] += 1
+        r["sizes"].add(len(payload))
+        if etype == 1 and kind == 1 and r["packets"] == 1 and all(32 <= c < 127 for c in payload[:40]):
+            r["text"] = payload[:200].decode("latin-1")
+    return [{**r, "sizes": sorted(r["sizes"])[:12]} for r in seen.values()]
+
+
 def acquire(person_present: bool, start: float, end: float, step: float, integration_s: float, bandpass: float,
             folder: Path, timeout_s: float = 300.0, poll_s: float = 0.5, host: str = "127.0.0.1",
-            port: int | None = None, binary_port: int = icl.BINARY_PORT, ezspec_running=None) -> dict:
+            port: int | None = None, binary_port: int = icl.BINARY_PORT, ezspec_running=None,
+            from_sets: list | None = None, keeper_fresh: bool | None = None) -> dict:
     """One sample phase, run and recorded (the module's docstring). `folder` gets packets.bin and result.json."""
     from . import acq
     if not person_present:
         return {"ok": False, "errors": ["an acquisition moves the Duetta and opens its shutters: give --yes only with "
                                         "a person at the Duetta, the sample in place and the lid closed"]}
+    from . import iclhost
+    if keeper_fresh is None:
+        keeper_fresh = iclhost.read_state().get("fresh", False)
+    if keeper_fresh:
+        return {"ok": False, "errors": ["the session window keeps ICL and holds its data channel (one client): close "
+                                        "it first (End session), then start ICL as in TESTING.md R6; or measure "
+                                        "through a study instead"]}
     running = _ezspec_running() if ezspec_running is None else ezspec_running
     if running:
         return {"ok": False, "errors": [f"EzSpec is open ({', '.join(running)}): ICL's binary channel has one "
                                         "client, so duettat acquires only with ICL run alone (EzSpec closed)"]}
-    sets = acq.absorbance_sets(start, end, step, integration_s, bandpass, 0)
-    load = ["inst_acqReset", *[acq.command(s) for s in sets], "inst_checkAcq"]
-    out = {"ok": True, "range_nm": [start, end], "step_nm": step, "integration_s": integration_s,
-           "band_pass_nm": bandpass, "sets": [acq.ezspec_lines(s) for s in sets], "replies": [], "states": [],
-           "sent": []}
+    if from_sets is not None:                         # an EzSpec run's sets, replayed as they were (from_log)
+        load = ["inst_acqReset", *[log_command(s) for s in from_sets], "inst_checkAcq"]
+        out = {"ok": True, "replayed": [[f"{i:#x},{v}" for i, v in s] for s in from_sets], "replies": [],
+               "states": [], "sent": []}
+    else:
+        sets = acq.absorbance_sets(start, end, step, integration_s, bandpass, 0)
+        load = ["inst_acqReset", *[acq.command(s) for s in sets], "inst_checkAcq"]
+        out = {"ok": True, "range_nm": [start, end], "step_nm": step, "integration_s": integration_s,
+               "band_pass_nm": bandpass, "sets": [acq.ezspec_lines(s) for s in sets], "replies": [], "states": [],
+               "sent": []}
     folder.mkdir(parents=True, exist_ok=True)
     reader, t0 = None, time.monotonic()
 
@@ -272,6 +344,7 @@ def _done(out: dict, folder: Path, reader, ok: bool, errors: list[str], linger_s
         (folder / "packets.json").write_text(json.dumps(parsed, indent=1), encoding="utf-8")
         pts = points(bytes(reader.data))
         out["binary"]["points"] = len(pts)
+        out["binary"]["records"] = records(bytes(reader.data))
         if pts:
             lines = ["point,nm,ref_ua,abs_ua,aux,ms"] + [f"{p['point']},{p['nm']},{p['ref_ua']:.6g},{p['abs_ua']:.6g},"
                                                           f"{p['aux']:.6g},{p['ms']}" for p in pts]

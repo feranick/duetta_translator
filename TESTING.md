@@ -315,3 +315,9 @@ with their differences, peaks above a threshold and the readout: all as asked. p
 lets too little light through (under 1% of its most)"), A from 295 nm (0.539) to 1000 nm (0.600), maxima near 310 nm
 (0.577) and 540-545 nm (0.588); the view's curve from 295 nm; no `left_changed`. labt asked: the update ends the view
 window, and an old view window says so.
+
+## Phase 4: fluorescence (2026-12-17 on)
+
+| # | Do | Expect | Person at the Duetta |
+|---|---|---|---|
+| F1 | EzSpec closed, the session window closed (End session); ICL started alone (R6) and `duettat icl-init --yes`; the pink sample in, the lid closed. Then `duettat icl-acquire --yes --from-log "<the EEM run's EzSpec.log>" --method 0`, then the same with `--method 1` (the dark); copy both folders | ICL as in EzSpec's EEM (Prepped, LMB_Running, Stopped, Idle); the binary channel's `records`: a kind of data packet not seen in absorbance (the CCD's spectra), 36 of them for the scan, one for the dark | yes (or remote, lid closed) |
