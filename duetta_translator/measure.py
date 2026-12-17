@@ -6,7 +6,8 @@ channel (iclhost.py). What `icl-acquire` learnt at the Duetta (TESTING.md R8-R12
 - The lid must be closed, before and throughout (ICL scans with it open: R11); opened: `inst_acqStop`.
 - The phase loaded and checked, `inst_acqStart`, `inst_acqContinue` at Prepped and at Stopped, until Idle (R8).
 - STOP: `inst_acqStop`, then ICL followed until it is no longer preparing, running or stopping (R9).
-- The data: the bytes the session window recorded after the phase began (`acquire.points`), once Idle.
+- The data: the bytes the session window recorded after the phase began (`acquire.points`), once Idle; with the CCD
+  on (fluorescence), each point's CCD spectrum too and the CCD's wavelengths (`acquire.frames`: F1).
 """
 from __future__ import annotations
 
@@ -191,9 +192,23 @@ def run_phase(sets: list[dict], stopped, timeout_s: float = 600.0, poll_s: float
         size = now
     with open(data, "rb") as f:
         f.seek(offset)
-        pts = acquire.points(f.read())
+        raw = f.read()
+    pts = acquire.points(raw)
     write_live({**info, "done": True})
     if len(pts) != expected:
         raise RuntimeError(f"{len(pts)} points read from ICL's data channel, {expected} expected")
+    if any(int(s.get("COL_CCD") or 0) for s in sets):
+        attach_ccd(out, pts, acquire.frames(raw))
     out["points"] = pts
     return out
+
+
+def attach_ccd(out: dict, pts: list[dict], ccd: dict) -> None:
+    """A fluorescence phase's CCD data: each point's counts per pixel (`ccd`, in the points' order) and the CCD's
+    wavelengths (out["ccd_nm"])."""
+    if not ccd["nm"] or len(ccd["frames"]) != len(pts):
+        raise RuntimeError(f"{len(ccd['frames'])} CCD spectra read from ICL's data channel for {len(pts)} points"
+                           f"{'' if ccd['nm'] else ', and no CCD wavelengths'}: send the request again")
+    for p, fr in zip(pts, ccd["frames"]):
+        p["ccd"] = fr
+    out["ccd_nm"] = ccd["nm"]

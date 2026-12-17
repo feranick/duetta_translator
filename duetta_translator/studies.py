@@ -3,8 +3,9 @@
 A request is {name: study}; each study has a `kind`. This first version only reads (NEW_TRANSLATOR.md step 10:
 the installer, the session window, the facility and the chat tried on the Duetta with nothing able to change it):
 `reading` (the Duetta's state through ICL), `wait` (time between studies), the admin's `diagnostics` (everything
-readable, never a facility user's), and the measurements, each behind the go-ahead: `blank` and `absorbance`
-(spectra.py: EzSpec closed, ICL kept by the session window; one cuvette per request, since the go-ahead asks for it).
+readable, never a facility user's), and the measurements, each behind the go-ahead: `blank` and `absorbance`, and the
+fluorescence kinds `emission` and `eem` (spectra.py: EzSpec closed, ICL kept by the session window; one cuvette per
+request, since the go-ahead asks for it).
 """
 from __future__ import annotations
 
@@ -12,7 +13,8 @@ import math
 import re
 
 ADMIN_KINDS = ("diagnostics",)              # the instrument admin's only (read only): never a facility user's
-MEASURE_KINDS = ("blank", "absorbance")      # the Duetta moves, its shutters open; one cuvette per request
+MEASURE_KINDS = ("blank", "absorbance", "emission", "eem")   # the Duetta moves, its shutters open; one cuvette a request
+FLUORESCENCE_KINDS = ("emission", "eem")
 KINDS = ("reading", "wait") + MEASURE_KINDS + ADMIN_KINDS
 DEFAULT_KINDS = ("reading", "wait")         # what a facility user may run until an admin allows more
 GO_AHEAD_KINDS: tuple = MEASURE_KINDS       # a person puts the cuvette in, closes the lid, and allows it
@@ -35,7 +37,11 @@ REPORTING_RULES = """\
   what it is.
 - An error may be in ICL's words as well as EzSpec's: give either as returned.
 - A blank's or an absorbance result's plot page (plot_file: A, or the two detectors, against nm) is the way to show
-  it; its `spectrum` (nm, A) also comes whole, and the CSV named in the result holds every reading."""
+  it; its `spectrum` (nm, A) also comes whole, and the CSV named in the result holds every reading.
+- An emission or EEM result's intensity is EzSpec's corrected one, in counts/µA (the CCD's counts over the reference
+  detector's µA, with the Duetta's correction curves): give it with that unit, never as "a.u." or CPS. Where the CCD
+  saturated (saturated_nm) there is no intensity: say so, and that a shorter integration or a narrower band pass
+  lowers it. An EEM's plot page is one emission spectrum per excitation; its CSV is the whole matrix."""
 
 FORMAT = {
     "kinds": {
@@ -64,6 +70,36 @@ FORMAT = {
                                "the sample in and closes the lid). Its result: the spectrum, the file with every "
                                "reading",
                        "example": {"kind": "absorbance", "label": "Sample A"}},
+        "emission": {"excitation_nm": "the excitation wavelength, nm (250 to 1000)",
+                     "em_start_nm": "the emission range's low end, nm (250 to 1000; the CCD reads it all at once)",
+                     "em_end_nm": "its high end, nm (above em_start_nm, up to 1000)",
+                     "integration_s": "the CCD's and the detectors' integration, s (0.01 to 10; default 0.05)",
+                     "ex_band_pass_nm": "the excitation band pass, nm: 1, 2, 3, 5, 10 or 20 (default 5)",
+                     "em_band_pass_nm": "the emission band pass, nm: 1, 2, 3, 5, 10 or 20 (default 5)",
+                     "label": "what the sample is (optional)",
+                     "what": "an emission spectrum of the sample in the holder, excited at one wavelength, and the "
+                             "dark (EzSpec's Emission Spectra: its formula and the Duetta's corrections; about 0.5 nm "
+                             "a point). Its own request, behind the go-ahead (the person puts the sample in and "
+                             "closes the lid). Its result: the spectrum (nm, I in counts/µA), its peak, where the CCD "
+                             "saturated, the file with every pixel",
+                     "example": {"kind": "emission", "excitation_nm": 520, "em_start_nm": 540, "em_end_nm": 750,
+                                 "label": "Sample A"}},
+        "eem": {"ex_start_nm": "the excitations' low end, nm (250 to 1000)",
+                "ex_end_nm": "their high end, nm (above ex_start_nm, up to 1000); scanned downward, as EzSpec",
+                "ex_step_nm": "nm between excitations (1 to 50; default 10)",
+                "em_start_nm": "the emission range's low end, nm (250 to 1000)",
+                "em_end_nm": "its high end, nm (above em_start_nm, up to 1000)",
+                "integration_s": "s per excitation (0.01 to 10; default 0.05)",
+                "ex_band_pass_nm": "the excitation band pass, nm: 1, 2, 3, 5, 10 or 20 (default 5)",
+                "em_band_pass_nm": "the emission band pass, nm: 1, 2, 3, 5, 10 or 20 (default 5)",
+                "label": "what the sample is (optional)",
+                "what": "an excitation-emission matrix of the sample in the holder: an emission spectrum at each "
+                        "excitation, and the dark (EzSpec's EEM: its formula, the Duetta's corrections). Its own "
+                        "request, behind the go-ahead. Its result: the peak (ex, em, I in counts/µA), where the CCD "
+                        "saturated per excitation, the plot page, the matrix's file (rows emission, columns "
+                        "excitation) and the raw counts' file",
+                "example": {"kind": "eem", "ex_start_nm": 250, "ex_end_nm": 600, "em_start_nm": 400,
+                            "em_end_nm": 750, "label": "Sample A"}},
         "diagnostics": {"what": "the admin's only, read only: the reading, ICL's own part names (icl_parts), the "
                                 "Duetta's configuration (lamp hours and starts, the wheels' position lists, the "
                                 "CCD's coefficients), ICL's version, the order-sorting crossovers (nm), ICL's error "
@@ -72,9 +108,10 @@ FORMAT = {
     },
     "conventions": ("A request is {name: study}; studies run in `order` (run_studies' list of the names), else in "
                     "the order the names arrive, which on the way from a chat may be sorted alphabetically (ftirt, "
-                    "2026-12-11): give order whenever it matters. Units: s, nm, µA, °C; absorbance A (no unit). Measuring needs "
-                    "EzSpec closed and the session window open at the PC (it keeps ICL); one blank or absorbance "
-                    "study per request (the go-ahead asks the person for that cuvette)."),
+                    "2026-12-11): give order whenever it matters. Units: s, nm, µA, °C; absorbance A (no unit); "
+                    "fluorescence counts/µA. Measuring needs EzSpec closed and the session window open at the PC (it "
+                    "keeps ICL); one measuring study (blank, absorbance, emission or eem) per request (the go-ahead "
+                    "asks the person for that cuvette)."),
 }
 
 
@@ -110,6 +147,15 @@ def estimate_s(study: dict) -> float:
         return 1.0
     if k == "diagnostics":
         return 1.0
+    if k in FLUORESCENCE_KINDS:
+        try:
+            from . import spectra
+            p = spectra.fl_params(study)
+            n = int(round((p["ex_end_nm"] - p["ex_start_nm"]) / p["ex_step_nm"])) + 1
+        except (TypeError, ValueError, KeyError, ZeroDivisionError):
+            return 60.0
+        # F1 (2026-12-17): 36 excitations at 0.05 s in 12 s, the dark's point about 2 s; an initialization at most
+        return 25.0 + 2 * 6.0 + n * (p["integration_s"] + 0.3)
     if k in MEASURE_KINDS:
         try:
             from . import spectra
@@ -145,11 +191,17 @@ def check(name: str, study, prof: dict) -> list[str]:
         for key in ("blank", "label"):
             if key in study and not isinstance(study[key], str):
                 errors.append(f"{name}: {key}: text")
-    if k == "blank" and "label" in study and not isinstance(study["label"], str):
+    if k in ("blank", *FLUORESCENCE_KINDS) and "label" in study and not isinstance(study["label"], str):
         errors.append(f"{name}: label: text")
+    if k in FLUORESCENCE_KINDS:
+        errors += _fluorescence_errors(name, study, lim)
     keys = {"wait": {"kind", "seconds"}, "reading": {"kind"}, "diagnostics": {"kind"},
             "blank": {"kind", "start_nm", "end_nm", "step_nm", "integration_s", "band_pass_nm", "label"},
-            "absorbance": {"kind", "blank", "label"}}[k]
+            "absorbance": {"kind", "blank", "label"},
+            "emission": {"kind", "excitation_nm", "em_start_nm", "em_end_nm", "integration_s", "ex_band_pass_nm",
+                         "em_band_pass_nm", "label"},
+            "eem": {"kind", "ex_start_nm", "ex_end_nm", "ex_step_nm", "em_start_nm", "em_end_nm", "integration_s",
+                    "ex_band_pass_nm", "em_band_pass_nm", "label"}}[k]
     extra = set(study) - keys
     if extra:
         errors.append(f"{name}: unknown keys {', '.join(sorted(extra))} (study_format lists each kind's)")
@@ -187,6 +239,41 @@ def _blank_errors(name: str, study: dict, lim: dict) -> list[str]:
     return errs
 
 
+def _fluorescence_errors(name: str, study: dict, lim: dict) -> list[str]:
+    k = study["kind"]
+    need = ("excitation_nm", "em_start_nm", "em_end_nm") if k == "emission" else \
+        ("ex_start_nm", "ex_end_nm", "em_start_nm", "em_end_nm")
+    errs = [f"{name}: {key}: required, nm ({NM[0]:g} to {NM[1]:g})" for key in need if key not in study]
+    ranges = [(key, *NM) for key in ("excitation_nm", "ex_start_nm", "ex_end_nm", "em_start_nm", "em_end_nm")]
+    ranges += [("ex_step_nm", 1.0, 50.0), ("integration_s", 0.01, 10.0)]
+    for key, lo, hi in ranges:
+        if key in study:
+            v = study[key]
+            if not _num(v) or v < lo or v > hi:
+                errs.append(f"{name}: {key}: a finite number, {lo:g} to {hi:g}")
+    for key in ("ex_band_pass_nm", "em_band_pass_nm"):
+        if key in study and study[key] not in (1, 2, 3, 5, 10, 20):
+            errs.append(f"{name}: {key}: one of 1, 2, 3, 5, 10, 20")
+    if errs:
+        return errs
+    from . import spectra
+    p = spectra.fl_params(study)
+    if p["em_end_nm"] <= p["em_start_nm"]:
+        errs.append(f"{name}: em_end_nm above em_start_nm")
+    if k == "eem":
+        if p["ex_end_nm"] <= p["ex_start_nm"]:
+            return errs + [f"{name}: ex_end_nm above ex_start_nm"]
+        span = p["ex_end_nm"] - p["ex_start_nm"]
+        if abs(span / p["ex_step_nm"] - round(span / p["ex_step_nm"])) > 1e-6:
+            errs.append(f"{name}: the excitations' range ({span:g} nm) is not a whole number of steps of "
+                        f"{p['ex_step_nm']:g} nm")
+    est = estimate_s(study)
+    if est > lim["study_minutes_max"] * 60:
+        errs.append(f"{name}: about {est / 60:.1f} min, over the longest study ({lim['study_minutes_max']:g} min): "
+                    "fewer excitations or a shorter integration")
+    return errs
+
+
 def order_errors(studies: dict, order) -> list:
     """`order`, when given: every study's name once, nothing else (ftirt 2026.12.11.49)."""
     if order is None or order == []:
@@ -212,8 +299,8 @@ def validate(studies, prof: dict, order=None) -> dict:
     oerr = order_errors(studies, order)
     cuvettes = [n for n, s in studies.items() if isinstance(s, dict) and s.get("kind") in MEASURE_KINDS]
     if len(cuvettes) > 1:
-        oerr = oerr + [f"one blank or absorbance study per request ({', '.join(cuvettes)}): the go-ahead asks the "
-                       "person for that cuvette; send each as its own request, the blank first"]
+        oerr = oerr + [f"one measuring study (blank, absorbance, emission or eem) per request ({', '.join(cuvettes)}):"
+                       " the go-ahead asks the person for that cuvette; send each as its own request, a blank first"]
     out, total = {}, 0.0
     for name, s in studies.items():
         errs = check(name, s, prof)

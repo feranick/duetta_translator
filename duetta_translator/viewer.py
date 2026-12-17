@@ -10,7 +10,8 @@ dark's) as its two detectors. Otherwise the newest finished spectrum: a sample's
 in DUETTAT_OUT/spectra).
 
 Read only: it reads files, never ICL or the instrument. `collect()` gathers what is drawn, without tkinter (tested):
-{title, unit, series: [{name, x, y}], points, expected, live, time, note?, file?}.
+{title, unit, series: [{name, x, y}], points, expected, live, time, note?, file?}. A fluorescence phase live: the
+CCD's newest spectrum (raw counts); its result: the corrected emission spectrum, or an EEM's one per excitation.
 """
 from __future__ import annotations
 
@@ -23,7 +24,40 @@ from lab_translator import store
 
 from . import acquire, measure, spectra
 
+def _series_ccd(info: dict, out: dict) -> dict:
+    """A fluorescence phase live: the CCD's newest spectrum, its raw counts over the emission range (the corrected
+    intensity needs the dark, read last)."""
+    if info.get("points") is not None:                       # the simulator's
+        axis, frames = info.get("ccd_nm"), [p.get("ccd") for p in info["points"] if p.get("ccd")]
+        exs = [p["nm"] for p in info["points"]]
+    else:
+        try:
+            with open(info["file"], "rb") as f:
+                f.seek(int(info.get("offset") or 0))
+                raw = f.read()
+        except (OSError, KeyError):
+            raw = b""
+        ccd = acquire.frames(raw)
+        axis, frames = ccd["nm"], ccd["frames"]
+        exs = [p["nm"] for p in acquire.points(raw)]
+    if not axis or not frames:
+        return {**out, "unit": "counts", "series": []}
+    lo, hi = (info.get("em_nm") or [min(axis), max(axis)])[:2]
+    idx = sorted((i for i, w in enumerate(axis) if lo <= w <= hi), key=lambda i: axis[i])
+    ex = exs[len(frames) - 1] if len(exs) >= len(frames) else None
+    name = f"Ex. {ex:g} nm" if ex is not None and ex >= 200 else "dark" if ex is not None else "CCD"
+    return {**out, "unit": "counts", "points": len(frames),
+            "series": [{"name": name, "x": [axis[i] for i in idx], "y": [frames[-1][i] for i in idx]}],
+            "note": "the CCD's raw counts of the newest excitation; the result is corrected (counts/µA)"}
+
+
 def _series_live(info: dict) -> dict:
+    if info.get("kind") in ("emission", "eem"):
+        return _series_ccd(info, {
+            "title": f"{info.get('label') or info.get('kind')}: {info.get('kind')} {info.get('phase') or 'scan'}"
+                     f" {'(measuring)' if not info.get('done') else '(done)' if not info.get('stopped') else '(stopped)'}",
+            "expected": info.get("expected"), "live": not info.get("done"),
+            "time": time.strftime("%H:%M:%S", time.localtime(info.get("started") or time.time()))})
     if info.get("points") is not None:                       # the simulator writes its points whole
         pts = info["points"]
     else:
@@ -64,9 +98,21 @@ def _series_live(info: dict) -> dict:
 def _series_file(path: Path) -> dict:
     with open(path, encoding="utf-8", newline="") as fh:
         rows = list(csv.DictReader(fh))
-    x = [float(r["nm"]) for r in rows]
+    x = [float(r["nm"]) for r in rows] if rows and "nm" in rows[0] else []
     out = {"title": path.stem, "points": len(rows), "live": False,
            "time": time.strftime("%H:%M:%S", time.localtime(path.stat().st_mtime))}
+    if rows and "em_nm" in rows[0]:                          # an EEM's matrix: one emission spectrum per excitation
+        x = [float(r["em_nm"]) for r in rows]
+        series = []
+        for col in [c for c in rows[0] if c.startswith("ex_")]:
+            pairs = [(a, float(r[col])) for a, r in zip(x, rows) if r.get(col) not in (None, "")]
+            series.append({"name": f"Ex. {col[3:]} nm", "x": [a for a, _ in pairs], "y": [b for _, b in pairs]})
+        out.update(unit="counts/µA", series=series, x_label="emission nm")
+        return out
+    if rows and "I" in rows[0]:                              # an emission spectrum
+        pairs = [(a, float(r["I"])) for a, r in zip(x, rows) if r.get("I") not in (None, "") and r.get("saturated") != "1"]
+        out.update(unit="counts/µA", series=[{"name": "I", "x": [a for a, _ in pairs], "y": [b for _, b in pairs]}])
+        return out
     if rows and "A" in rows[0]:
         pairs = [(a, float(r["A"])) for a, r in zip(x, rows) if r.get("A") not in (None, "")]
         out.update(unit="A", series=[{"name": "A", "x": [a for a, _ in pairs], "y": [b for _, b in pairs]}])
@@ -79,7 +125,8 @@ def _series_file(path: Path) -> dict:
 def collect() -> dict:
     """What the window draws now: the running phase (live) when one is, else the newest finished spectrum."""
     info = store.read_json(measure.live_path()) or {}
-    files = sorted(spectra.spectra_dir().glob("*.csv"), key=lambda p: p.stat().st_mtime) \
+    files = sorted((p for p in spectra.spectra_dir().glob("*.csv") if not p.stem.endswith("_counts")),
+                   key=lambda p: p.stat().st_mtime) \
         if spectra.spectra_dir().exists() else []
     newest = files[-1] if files else None
     if info and not info.get("done") and time.time() - float(info.get("updated") or 0) < 3600:

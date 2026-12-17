@@ -1,4 +1,5 @@
-"""spectra.py: the study kinds `blank` and `absorbance` (planning.md section 2; Nicola 2026-12-16 17:40).
+"""spectra.py: the study kinds `blank` and `absorbance` (planning.md section 2; Nicola 2026-12-16 17:40), and the
+fluorescence kinds `emission` and `eem` (below; fluorescence.py).
 
 A `blank` study measures the blank in the holder (its phase over the range, then the dark: one point at 180 nm, the
 emission shutter closed, as EzSpec's) and keeps it (DUETTAT_HOME/blanks/<id>.json). An `absorbance` study measures
@@ -174,4 +175,155 @@ def measure_sample(inst, study: dict, stopped) -> dict:
         out["no_absorbance_why"] = sorted({q["why"] for q in spectrum if q.get("why")})
     if "initialized_s" in s:
         out["initialized_s"] = s["initialized_s"]
+    return out
+
+
+# ---------------------------------------------------------------- fluorescence: emission and eem (fluorescence.py)
+
+FL_DEFAULTS = {"integration_s": 0.05, "ex_band_pass_nm": 5.0, "em_band_pass_nm": 5.0, "ex_step_nm": 10.0}  # EzSpec's
+FL_KEYS = {"emission": ("excitation_nm", "em_start_nm", "em_end_nm", "integration_s", "ex_band_pass_nm",
+                        "em_band_pass_nm"),
+           "eem": ("ex_start_nm", "ex_end_nm", "ex_step_nm", "em_start_nm", "em_end_nm", "integration_s",
+                   "ex_band_pass_nm", "em_band_pass_nm")}
+
+
+def fl_params(study: dict) -> dict:
+    k = study["kind"]
+    p = {key: float(study[key]) if key in study else FL_DEFAULTS[key] for key in FL_KEYS[k]}
+    if k == "emission":
+        p.update(ex_start_nm=p["excitation_nm"], ex_end_nm=p["excitation_nm"], ex_step_nm=1.0)
+    return p
+
+
+def fl_phases(p: dict) -> tuple[list[dict], list[dict]]:
+    """(the scan's sets, the dark's) for these parameters, as EzSpec builds them."""
+    scan = acq.fluorescence_sets(p["ex_start_nm"], p["ex_end_nm"], p["ex_step_nm"], p["integration_s"],
+                                 p["ex_band_pass_nm"], p["em_band_pass_nm"], 0)
+    dark = [acq.dark_set(p["integration_s"], p["ex_band_pass_nm"], 1, p["em_band_pass_nm"])]
+    return scan, dark
+
+
+def _safe(label: str, default: str) -> str:
+    return "".join(c for c in label if c.isalnum() or c in "-_") or default
+
+
+def _fluorescence(inst, study: dict, stopped) -> tuple[dict, list[tuple[float, list[dict]]], dict, dict]:
+    """Both phases measured and computed: (params, [(ex, rows)], the dark's point, corrections)."""
+    from . import fluorescence
+    from .instrument import Simulated
+    p = fl_params(study)
+    corr = fluorescence.load(p["ex_band_pass_nm"], p["em_band_pass_nm"], flat_if_missing=isinstance(inst, Simulated))
+    scan, dark = fl_phases(p)
+    ctx = {"kind": study["kind"], "label": study.get("label") or "sample",
+           "em_nm": [p["em_start_nm"], p["em_end_nm"]]}
+    s = inst.measure(scan, stopped, {**ctx, "phase": "scan"})
+    d = inst.measure(dark, stopped, {**ctx, "phase": "dark"})
+    axis = s.get("ccd_nm")
+    pix = fluorescence.pixels(axis, p["em_start_nm"], p["em_end_nm"])
+    dp = d["points"][0]
+    spectra_ = [(q["nm"], fluorescence.emission(q["ccd"], dp["ccd"], q["ref_ua"], dp["ref_ua"], q["nm"], axis, pix,
+                                                corr)) for q in s["points"]]
+    meta = {"scan_s": s.get("seconds"), "dark_ref_ua": dp["ref_ua"], "ref_ua": {q["nm"]: q["ref_ua"] for q in s["points"]},
+            "initialized_s": s.get("initialized_s")}
+    return p, spectra_, meta, corr
+
+
+def _away(ex: float, em: float, p: dict) -> bool:
+    """Away from the excitation's own scatter (first and second order: em near ex or 2 ex, within the two band
+    passes): where a peak is looked for."""
+    w = p["ex_band_pass_nm"] + p["em_band_pass_nm"]
+    return abs(em - ex) > w and abs(em - 2 * ex) > w
+
+
+PEAK_RULE = ("the largest intensity away from the excitation's scatter (emission within the two band passes' sum of "
+             "the excitation or twice it) and from saturated pixels")
+
+
+PLOT_POINTS = 60_000            # an EEM's plot page at most this many points in all (every pixel stays in its CSV)
+
+
+def _thin(rows: list[dict], n_series: int) -> list[dict]:
+    """One excitation's plotted points: unsaturated, every k-th pixel so that all series hold about PLOT_POINTS."""
+    k = max(1, -(-len(rows) * n_series // PLOT_POINTS))
+    return [r for r in rows[::k] if not r["saturated"] and r["I"] is not None]
+
+
+def _round(v):
+    return None if v is None else float(f"{v:.5g}")
+
+
+def measure_emission(inst, study: dict, stopped) -> dict:
+    from . import fluorescence
+    p, specs, meta, corr = _fluorescence(inst, study, stopped)
+    ex, rows = specs[0]
+    label = study.get("label") or "sample"
+    stamp = time.strftime("%Y%m%d_%H%M%S")
+    csv = spectra_dir() / f"{stamp}_{_safe(label, 'sample')}_em{ex:g}.csv"
+    _csv(csv, [{**r, "nm": round(r["nm"], 4), "saturated": int(r["saturated"])} for r in rows],
+         ["nm", "I", "counts", "saturated"])
+    sat = fluorescence.saturated_ranges(rows)
+    good = [r for r in rows if not r["saturated"] and r["I"] is not None]
+    peak = max((r for r in good if _away(ex, r["nm"], p)), key=lambda r: r["I"], default=None)
+    out = {"label": label, "excitation_nm": ex, **{k: p[k] for k in FL_KEYS["emission"]},
+           "points": len(rows), "unit": fluorescence.UNIT,
+           "spectrum": [{"nm": round(r["nm"], 2), "I": None if r["saturated"] else _round(r["I"])} for r in rows],
+           "ref_ua": meta["ref_ua"][ex], "dark_ref_ua": meta["dark_ref_ua"], "file": str(csv),
+           "corrections": corr["file"] or "none (simulated: factors 1)", "scan_s": meta["scan_s"]}
+    if peak:
+        out["peak"] = {"nm": round(peak["nm"], 2), "I": _round(peak["I"]), "rule": PEAK_RULE}
+    if sat:
+        out["saturated_nm"] = sat
+        out["saturated_why"] = ("the CCD saturated (65535 counts) there: no intensity given (the file keeps the "
+                                "computed one, flagged); a shorter integration or a narrower band pass lowers it")
+    if meta.get("initialized_s") is not None:
+        out["initialized_s"] = meta["initialized_s"]
+    out["plot"] = {"title": f"emission: {label}, excited at {ex:g} nm", "unit": fluorescence.UNIT, "x_label": "nm",
+                   "series": [{"name": f"Ex. {ex:g} nm", "x": [round(r["nm"], 3) for r in good],
+                               "y": [r["I"] for r in good]}],
+                   "meta": {"kind": "emission", "label": label, "file": str(csv),
+                            **{k: p[k] for k in FL_KEYS["emission"]}}}
+    return out
+
+
+def measure_eem(inst, study: dict, stopped) -> dict:
+    from . import fluorescence
+    p, specs, meta, corr = _fluorescence(inst, study, stopped)
+    label = study.get("label") or "sample"
+    stamp = time.strftime("%Y%m%d_%H%M%S")
+    base = spectra_dir() / f"{stamp}_{_safe(label, 'sample')}_eem"
+    exs = sorted(ex for ex, _ in specs)
+    by_ex = {ex: rows for ex, rows in specs}
+    ems = [r["nm"] for r in specs[0][1]]
+    # the matrix: one row per emission wavelength, one column per excitation (ascending), EzSpec's numbers
+    cols = ["em_nm"] + [f"ex_{ex:g}" for ex in exs]
+    rows_i = [{"em_nm": round(em, 4), **{f"ex_{ex:g}": by_ex[ex][j]["I"] for ex in exs}} for j, em in enumerate(ems)]
+    rows_c = [{"em_nm": round(em, 4), **{f"ex_{ex:g}": by_ex[ex][j]["counts"] for ex in exs}} for j, em in enumerate(ems)]
+    _csv(base.with_suffix(".csv"), rows_i, cols)
+    _csv(base.with_name(base.name + "_counts.csv"), rows_c, cols)
+    good = [(ex, r) for ex in exs for r in by_ex[ex] if not r["saturated"] and r["I"] is not None
+            and _away(ex, r["nm"], p)]
+    peak = max(good, key=lambda t: t[1]["I"], default=None)
+    sat = {f"{ex:g}": fluorescence.saturated_ranges(by_ex[ex]) for ex in exs}
+    sat = {k: v for k, v in sat.items() if v}
+    out = {"label": label, **{k: p[k] for k in FL_KEYS["eem"]}, "excitations": len(exs), "emission_points": len(ems),
+           "unit": fluorescence.UNIT, "file": str(base.with_suffix(".csv")),
+           "counts_file": str(base.with_name(base.name + "_counts.csv")),
+           "file_layout": "one row per emission nm, one column per excitation nm (ex_<nm>)",
+           "corrections": corr["file"] or "none (simulated: factors 1)", "dark_ref_ua": meta["dark_ref_ua"],
+           "scan_s": meta["scan_s"]}
+    if peak:
+        out["peak"] = {"ex_nm": peak[0], "em_nm": round(peak[1]["nm"], 2), "I": _round(peak[1]["I"]), "rule": PEAK_RULE}
+    if sat:
+        out["saturated_nm"] = sat
+        out["saturated_why"] = ("the CCD saturated (65535 counts) at these emission ranges, per excitation (nm): "
+                                "mostly the excitation's own scatter; the plot leaves them out, the file keeps them")
+    if meta.get("initialized_s") is not None:
+        out["initialized_s"] = meta["initialized_s"]
+    out["plot"] = {"title": f"EEM: {label} (one emission spectrum per excitation)",  # labt's pages: lines only "unit": fluorescence.UNIT,
+                   "x_label": "emission nm",
+                   "series": [{"name": f"Ex. {ex:g} nm",
+                               "x": [round(r["nm"], 3) for r in _thin(by_ex[ex], len(exs))],
+                               "y": [_round(r["I"]) for r in _thin(by_ex[ex], len(exs))]}
+                              for ex in exs],
+                   "meta": {"kind": "eem", "label": label, "file": out["file"], **{k: p[k] for k in FL_KEYS["eem"]}}}
     return out

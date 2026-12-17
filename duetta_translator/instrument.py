@@ -145,9 +145,35 @@ class Simulated(Instrument):
                 raise Stopped("STOP: ICL stopped (simulated)")
             time.sleep(0.01)
         self._write(excitation_wavelength_nm=pts[-1]["nm"] if pts else st.get("excitation_wavelength_nm"))
+        out = {"points": pts, "seconds": float(st.get("sim_measure_s", 0.05)), "states": []}
+        if any(int(s.get("COL_CCD") or 0) for s in sets):
+            out["ccd_nm"] = SIM_CCD_NM
+            for p in pts:
+                p["ccd"] = sim_ccd(p["nm"], float(st.get("sim_emission", 1)))
         from .measure import write_live
-        write_live({**(live or {}), "points": pts, "expected": len(pts), "started": time.time(), "done": True})
-        return {"points": pts, "seconds": float(st.get("sim_measure_s", 0.05)), "states": []}
+        write_live({**(live or {}), "points": pts, "expected": len(pts), "started": time.time(), "done": True,
+                    **({"ccd_nm": SIM_CCD_NM} if "ccd_nm" in out else {})})
+        return out
+
+
+# The simulated CCD: ICL's wavelengths (its calibration at pixels 1-2048: F1), a dark of about 600 counts, the
+# excitation's scatter at its own wavelength (saturated at 65535 near it) and a broad emission band near 590 nm
+# excited best near 520 nm (the pink sample's shape, roughly; sim_emission scales it).
+SIM_CCD_NM = [1120.83 - 0.328743 * p - 5.87034e-05 * p * p + 2.41194e-09 * p ** 3 for p in range(1, 2049)]
+
+
+def sim_ccd(ex_nm: float, scale: float = 1.0) -> list[float]:
+    import math
+    if ex_nm < 200:
+        return [600.0] * len(SIM_CCD_NM)
+    band = 25000.0 * scale * math.exp(-((ex_nm - 520) / 70) ** 2)
+    out = []
+    for w in SIM_CCD_NM:
+        v = 600.0 + 200000.0 * math.exp(-((w - ex_nm) / 2.5) ** 2)
+        if w > ex_nm + 10:
+            v += band * math.exp(-((w - 590) / 30) ** 2)
+        out.append(min(65535.0, round(v)))
+    return out
 
 
 HOLDERS = {"1": "Standard Single Cuvette Holder", "3": "universal tray"}   # plate_type: EzSpec's name (screen,

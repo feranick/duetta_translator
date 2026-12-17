@@ -100,6 +100,44 @@ def points(data: bytes) -> list[dict]:
     return out
 
 
+# What F1 showed (2026-12-17 16:24, EzSpec's EEM sets replayed: planning.md "The CCD's data"): with the CCD on (a
+# fluorescence set's COL_CCD 1), kind 1 also carries element type 4 (float32), count = elements: sub-kind 1 once per
+# phase, the CCD's wavelength per pixel (2048, nm, falling: ICL's calibration, EzSpec's emission axis exactly), and
+# sub-kind 2 once per point, in the points' order, the CCD's counts per pixel (2048; 65535 is saturated). A point's
+# three packets (settings, reading, counts) may interleave with the next point's: each sub-kind keeps its own order.
+SATURATED = 65535.0
+
+
+def frames(data: bytes) -> dict:
+    """The CCD's data in a recorded stream: {"nm": its wavelength per pixel or None, "frames": [counts per pixel],
+    one per point in order}."""
+    import array
+    nm, out, i = None, [], 0
+    while i + HEADER <= len(data):
+        magic, kind, etype, _f6, count, f12, _f16 = struct.unpack_from("<HHHHIII", data, i)
+        size = SIZE.get(etype)
+        if magic != MAGIC or size is None or count * size > MAX_PAYLOAD:
+            j = data.find(b"\x55\xaa", i + 1)
+            if j < 0:
+                break
+            i = j
+            continue
+        payload = data[i + HEADER:i + HEADER + count * size]
+        i += HEADER + count * size
+        if kind != 1 or etype != 4 or len(payload) != count * 4:
+            continue
+        a = array.array("f")
+        a.frombytes(payload)
+        if sys.byteorder != "little":
+            a.byteswap()
+        sub = f12 & 0xFFFF
+        if sub == 1:
+            nm = [float(x) for x in a]
+        elif sub == 2:
+            out.append([float(x) for x in a])
+    return {"nm": nm, "frames": out}
+
+
 class _Reader:
     """ICL's binary channel, read into memory as it comes (a thread), with the time of each chunk."""
 

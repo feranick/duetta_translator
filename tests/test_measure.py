@@ -182,7 +182,7 @@ def test_keeper_holds_the_data_channel_and_records_it(tmp_path):
 def test_one_cuvette_per_request():
     r = studies.validate({"b": {"kind": "blank", "start_nm": 300, "end_nm": 400},
                           "s": {"kind": "absorbance"}}, __import__("duetta_translator.profile").profile.load())
-    assert not r["ok"] and "one blank or absorbance study per request" in r["errors"][0]
+    assert not r["ok"] and "one measuring study (blank, absorbance, emission or eem) per request" in r["errors"][0]
 
 
 @pytest.mark.parametrize("study, says", [

@@ -7,10 +7,11 @@ account's limits, usage, sessions paired from the user's own computer, the admin
 
 The Duetta is HORIBA's fluorescence and absorbance spectrometer (UV-Vis-NIR absorbance 250-1000 nm, fluorescence
 emission 250-1100 nm on a cooled CCD, EEMs), run by HORIBA's EzSpec. duettat talks to the instrument control server
-EzSpec starts (ICL, TCP 25000), beside EzSpec: EzSpec must be open in its acquisition window at the PC. **Today**
-duettat reads the Duetta (`reading`: its state; the admin's `diagnostics`: everything readable) and loads and checks
-an absorbance acquisition's setup without running it (`duettat icl-check`). It does not yet measure, set or move
-anything (`planning.md`).
+EzSpec starts (ICL, TCP 25000). **Today** duettat reads the Duetta beside EzSpec (`reading`: its state; the
+admin's `diagnostics`: everything readable) and, with EzSpec closed, measures through an ICL of its own that the
+session window keeps: absorbance (`blank`, then `absorbance`, EzSpec's formula) and fluorescence (`emission`, `eem`:
+EzSpec's formula with the Duetta's own correction curves), each behind a person's go-ahead, with a plot page for the
+chat and `duettat view` live at the PC (`planning.md`).
 
 ## Install (development)
 

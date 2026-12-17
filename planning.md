@@ -483,6 +483,43 @@ From EzSpec's own runs (copies on Nicola's Mac: `Sample A_EM_2026-12-17T15-14-18
   it; F_ideal = F_obs x 10^((Abs_ex + Abs_em)/2), 1 cm cuvettes; the checkbox only when the band passes are equal.
   At the Duetta (15:50) the checkbox was greyed with both at 5 nm: perhaps a licensed option (EzSpec has a license
   controller); Nicola to check. duettat can build it from its EEM and its absorbance (exact to EzSpec's).
-- **To learn**: how the CCD's data come on ICL's binary channel (likely another kind of record: an array per point),
-  by replaying EzSpec's EEM sets through duettat's ICL (`icl-acquire`, extended to take sets from an EzSpec.log) with
-  EzSpec closed; then the kinds `emission` and `eem` (and `ateem`), and the correction files read from EzSpec's.
+- **Learnt (F1, 2026-12-17 16:24)**: how the CCD's data come (below, "The CCD's data"); then the kinds `emission`
+  and `eem` (2026.12.17.14); `ateem` next.
+
+### The CCD's data (F1: EzSpec's EEM sets replayed through duettat's ICL, 2026-12-17 16:24)
+
+- With a fluorescence set (COL_CCD 1), kind 1 also carries **element type 4 (float32)**, the header's count the
+  number of elements (not bytes): **sub-kind 1**, once a phase, 2048 floats, the CCD's wavelength per pixel (falling,
+  1120.5 to 222.1 nm): ICL's calibration, the polynomial of `inst_configuration` at pixels 1-2048 (1-based, as the
+  note above counts them; at 0-based pixels it is half a nanometre off), and **exactly EzSpec's emission axis** (its 743 X values of the EEM). **Sub-kind 2**, one a
+  point, in the points' order, 2048 floats: the CCD's counts per pixel (a dark about 600; **65535 saturated**: the
+  scatter at the excitation, 4-12 pixels at most excitations of the pink sample).
+- A point's settings (4), reading (3) and spectrum (2) may interleave with the next point's: each sub-kind keeps
+  its order, so the n-th spectrum is the n-th point's (every replayed excitation correlates best with EzSpec's same
+  excitation, r 0.99-1.0 above 290 nm; intensities within 1-5 %, the suspension drifting).
+- The replay ran 36 excitations in 12 s (0.05 s each), the dark in 2.5 s; 326 kB on the channel.
+- **EzSpec's pixels for a range**: those within 0.6 nm of it (both runs' ends: 400-750 nm gives 743 pixels,
+  399.593-750.223 nm; 440-750 gives 664, 439.455-750.223 nm; any tolerance from 0.55 to 0.65 nm fits both).
+- **The corrections**: at the PC in `C:\ProgramData\HORIBA Scientific\EzSpec\instrument\corrections.ezspec_data`
+  (EzSpec copies it into each run's folder); per band pass `MCorrect_<bp>nm_O` (245-1100 nm by 1 nm) and
+  `XCorrect_<bp>nm_O` (240-1010 nm by 5 nm), identical for every band pass on this Duetta; EzSpec interpolates them
+  linearly (exact). duettat reads that file at the PC (never in this public repository).
+- **duettat's result, checked**: fluorescence.py on EzSpec's own Signals of both runs gives EzSpec's results to
+  2e-16 (EM 664 points; EEM 36 x 743).
+
+### Fluorescence in duettat (2026.12.17.14)
+
+- Kinds `emission` (excitation_nm, em_start_nm, em_end_nm) and `eem` (ex_start_nm, ex_end_nm, ex_step_nm default 10,
+  em range); integration_s (0.05), ex_ and em_band_pass_nm (5) as EzSpec's defaults in its runs. Each its own
+  request behind the go-ahead (one cuvette), its sets EzSpec's exactly (tests), its own dark, no blank.
+- The result: I in **counts/µA** (EzSpec's numbers; EzSpec labels no unit); saturated pixels get no I in the chat
+  (`saturated_nm`, why and the fix: a shorter integration or a narrower band pass), the CSV keeps the computed one
+  flagged; `peak` away from the excitation's scatter (within the two band passes of ex and 2 ex) and saturated
+  pixels, its rule said with it. An EEM: the matrix CSV (rows emission, columns ex_<nm>) and the raw counts' CSV.
+- Plot pages: labt's are lines, so an EEM is one emission spectrum per excitation; a map (contour/heat map) page is
+  for labt to add (every translator with 2D data: ls6t's maps too).
+- `duettat view`: live, the CCD's newest raw spectrum (the corrected one needs the dark, read last); then the result.
+- The simulator: ICL's wavelengths, a dark of 600, a scatter line at the excitation (saturating), a band near 590 nm
+  excited best near 520; corrections 1 (said in the result) when the file is not there.
+- Not done: the CCD's accumulations (EzSpec's "Detector Accumulations": ACQ_AVG_MODE/COUNT, not yet seen other than
+  1), inner-filter correction, blank subtraction, A-TEEM.

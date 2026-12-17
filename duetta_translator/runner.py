@@ -61,8 +61,18 @@ def _absorbance(inst, study, stopped) -> dict:
     return spectra.measure_sample(inst, study, stopped)
 
 
+def _emission(inst, study, stopped) -> dict:
+    from . import spectra
+    return spectra.measure_emission(inst, study, stopped)
+
+
+def _eem(inst, study, stopped) -> dict:
+    from . import spectra
+    return spectra.measure_eem(inst, study, stopped)
+
+
 KIND_RUNNERS = {"reading": _reading, "wait": _wait, "diagnostics": _diagnostics, "blank": _blank,
-                "absorbance": _absorbance}
+                "absorbance": _absorbance, "emission": _emission, "eem": _eem}
 
 
 def with_plot_page(f: Path, name: str, res: dict) -> dict:
