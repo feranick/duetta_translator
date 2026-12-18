@@ -170,15 +170,25 @@ def test_an_eem(chat_answers):
     lines = open(r["file"], encoding="utf-8").read().splitlines()
     assert lines[0] == "em_nm,ex_400,ex_450,ex_500,ex_550,ex_600" and len(lines) == 744
     v = viewer.collect()
-    assert v["unit"] == "counts/µA" and [s["name"] for s in v["series"]][0] == "Ex. 400 nm"
+    assert v["kind"] == "map" and v["unit"] == "counts/µA" and v["y"] == [400, 450, 500, 550, 600]
+    assert len(v["z"]) == 5 and len(v["z"][0]) == 743 and None in v["z"][0]          # the scatter saturated: no value
+    from lab_translator import plotpage
+    from lab_translator import viewer as lv
+    assert lv.problems(v) == []
+    page = plotpage.data_of(api.get_file(st["request"], r["plot_file"])["text"])
+    assert page["kind"] == "map" and len(page["y"]) == 5
 
 
 def test_view_draws_the_ccd_live(tmp_path):
     from duetta_translator import viewer
     rec = tmp_path / "binary.bin"
     rec.write_bytes(b"before" + _ccd_phase_bytes([600, 590, 580]))
-    measure.write_live({"kind": "eem", "label": "A", "phase": "scan", "file": str(rec), "offset": 6, "expected": 3,
-                        "em_nm": [400, 750], "started": time.time(), "done": False})
-    v = viewer.collect()
+    measure.write_live({"kind": "emission", "label": "A", "phase": "scan", "file": str(rec), "offset": 6,
+                        "expected": 3, "em_nm": [400, 750], "started": time.time(), "done": False})
+    v = viewer.collect()                                       # an emission's: the newest spectrum
     assert v["live"] and v["unit"] == "counts" and v["points"] == 3 and v["series"][0]["name"] == "Ex. 580 nm"
     assert 740 <= len(v["series"][0]["x"]) <= 743 and v["series"][0]["y"][0] == 1180.0
+    measure.write_live({"kind": "eem", "label": "A", "phase": "scan", "file": str(rec), "offset": 6, "expected": 4,
+                        "em_nm": [400, 750], "ex_nm": [600, 590, 580, 570], "started": time.time(), "done": False})
+    v = viewer.collect()                                       # an EEM's: the matrix filling up
+    assert v["kind"] == "map" and v["y"] == [570, 580, 590, 600] and v["z"][0][0] is None and v["z"][1][0] == 1180.0

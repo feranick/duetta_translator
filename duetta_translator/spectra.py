@@ -203,6 +203,11 @@ def fl_phases(p: dict) -> tuple[list[dict], list[dict]]:
     return scan, dark
 
 
+def _excitations(s: dict) -> list[float]:
+    """The excitations one set scans (downward), for the view's map."""
+    return [float(s["EXC_MONO"]) - i * float(s.get("WL_STEP") or 0) for i in range(int(s.get("SCAN_COUNT") or 0))]
+
+
 def _safe(label: str, default: str) -> str:
     return "".join(c for c in label if c.isalnum() or c in "-_") or default
 
@@ -215,7 +220,8 @@ def _fluorescence(inst, study: dict, stopped) -> tuple[dict, list[tuple[float, l
     corr = fluorescence.load(p["ex_band_pass_nm"], p["em_band_pass_nm"], flat_if_missing=isinstance(inst, Simulated))
     scan, dark = fl_phases(p)
     ctx = {"kind": study["kind"], "label": study.get("label") or "sample",
-           "em_nm": [p["em_start_nm"], p["em_end_nm"]]}
+           "em_nm": [p["em_start_nm"], p["em_end_nm"]],
+           "ex_nm": [q for s_ in scan for q in _excitations(s_)]}
     s = inst.measure(scan, stopped, {**ctx, "phase": "scan"})
     d = inst.measure(dark, stopped, {**ctx, "phase": "dark"})
     axis = s.get("ccd_nm")
@@ -237,15 +243,6 @@ def _away(ex: float, em: float, p: dict) -> bool:
 
 PEAK_RULE = ("the largest intensity away from the excitation's scatter (emission within the two band passes' sum of "
              "the excitation or twice it) and from saturated pixels")
-
-
-PLOT_POINTS = 60_000            # an EEM's plot page at most this many points in all (every pixel stays in its CSV)
-
-
-def _thin(rows: list[dict], n_series: int) -> list[dict]:
-    """One excitation's plotted points: unsaturated, every k-th pixel so that all series hold about PLOT_POINTS."""
-    k = max(1, -(-len(rows) * n_series // PLOT_POINTS))
-    return [r for r in rows[::k] if not r["saturated"] and r["I"] is not None]
 
 
 def _round(v):
@@ -319,11 +316,10 @@ def measure_eem(inst, study: dict, stopped) -> dict:
                                 "mostly the excitation's own scatter; the plot leaves them out, the file keeps them")
     if meta.get("initialized_s") is not None:
         out["initialized_s"] = meta["initialized_s"]
-    out["plot"] = {"title": f"EEM: {label} (one emission spectrum per excitation)",  # labt's pages: lines only "unit": fluorescence.UNIT,
-                   "x_label": "emission nm",
-                   "series": [{"name": f"Ex. {ex:g} nm",
-                               "x": [round(r["nm"], 3) for r in _thin(by_ex[ex], len(exs))],
-                               "y": [_round(r["I"]) for r in _thin(by_ex[ex], len(exs))]}
-                              for ex in exs],
+    # labt's map page (2026.12.17.8): z[i][j] the intensity at emission x[j], excitation y[i]; saturated: none
+    out["plot"] = {"kind": "map", "title": f"EEM: {label}", "unit": fluorescence.UNIT, "x_label": "emission (nm)",
+                   "y_label": "excitation (nm)", "x": [round(em, 3) for em in ems], "y": exs,
+                   "z": [[None if r["saturated"] or r["I"] is None else _round(r["I"]) for r in by_ex[ex]]
+                         for ex in exs],
                    "meta": {"kind": "eem", "label": label, "file": out["file"], **{k: p[k] for k in FL_KEYS["eem"]}}}
     return out

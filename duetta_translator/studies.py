@@ -41,7 +41,8 @@ REPORTING_RULES = """\
 - An emission or EEM result's intensity is EzSpec's corrected one, in counts/µA (the CCD's counts over the reference
   detector's µA, with the Duetta's correction curves): give it with that unit, never as "a.u." or CPS. Where the CCD
   saturated (saturated_nm) there is no intensity: say so, and that a shorter integration or a narrower band pass
-  lowers it. An EEM's plot page is one emission spectrum per excitation; its CSV is the whole matrix."""
+  lowers it. An EEM's plot page is a heat map (excitation against emission; saturated pixels grey, no value); its CSV
+  is the whole matrix."""
 
 FORMAT = {
     "kinds": {

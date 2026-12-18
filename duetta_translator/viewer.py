@@ -44,6 +44,14 @@ def _series_ccd(info: dict, out: dict) -> dict:
         return {**out, "unit": "counts", "series": []}
     lo, hi = (info.get("em_nm") or [min(axis), max(axis)])[:2]
     idx = sorted((i for i, w in enumerate(axis) if lo <= w <= hi), key=lambda i: axis[i])
+    if info.get("kind") == "eem" and info.get("phase") == "scan" and len(info.get("ex_nm") or []) > 1:
+        # the matrix filling up, an excitation a row as it is measured (raw counts; the rest not yet: no value)
+        got = {ex: fr for ex, fr in zip(exs, frames)}
+        ys = sorted(float(e) for e in info["ex_nm"])
+        return {**out, "kind": "map", "unit": "counts", "x_label": "emission (nm)", "y_label": "excitation (nm)",
+                "points": len(frames), "x": [axis[i] for i in idx], "y": ys,
+                "z": [[got[e][i] for i in idx] if e in got else [None] * len(idx) for e in ys],
+                "note": "the CCD's raw counts, an excitation a row as measured; the result is corrected (counts/µA)"}
     ex = exs[len(frames) - 1] if len(exs) >= len(frames) else None
     name = f"Ex. {ex:g} nm" if ex is not None and ex >= 200 else "dark" if ex is not None else "CCD"
     return {**out, "unit": "counts", "points": len(frames),
@@ -101,13 +109,19 @@ def _series_file(path: Path) -> dict:
     x = [float(r["nm"]) for r in rows] if rows and "nm" in rows[0] else []
     out = {"title": path.stem, "points": len(rows), "live": False,
            "time": time.strftime("%H:%M:%S", time.localtime(path.stat().st_mtime))}
-    if rows and "em_nm" in rows[0]:                          # an EEM's matrix: one emission spectrum per excitation
-        x = [float(r["em_nm"]) for r in rows]
-        series = []
-        for col in [c for c in rows[0] if c.startswith("ex_")]:
-            pairs = [(a, float(r[col])) for a, r in zip(x, rows) if r.get(col) not in (None, "")]
-            series.append({"name": f"Ex. {col[3:]} nm", "x": [a for a, _ in pairs], "y": [b for _, b in pairs]})
-        out.update(unit="counts/µA", series=series, x_label="emission nm")
+    if rows and "em_nm" in rows[0]:                          # an EEM's matrix: a map (rows emission, columns ex_<nm>)
+        cols = [c for c in rows[0] if c.startswith("ex_")]
+        sat = set()                                          # saturated pixels (its counts' file): no value, as the page
+        counts = path.with_name(path.stem + "_counts.csv")
+        if counts.exists():
+            with open(counts, encoding="utf-8", newline="") as fh:
+                for j, r in enumerate(csv.DictReader(fh)):
+                    sat |= {(c, j) for c in cols if r.get(c) not in (None, "") and float(r[c]) >= acquire.SATURATED}
+        rows = [{c: ("" if (c, j) in sat else v) for c, v in r.items()} for j, r in enumerate(rows)]
+        out.update(kind="map", unit="counts/µA", x_label="emission (nm)", y_label="excitation (nm)",
+                   x=[float(r["em_nm"]) for r in rows], y=[float(c[3:]) for c in cols],
+                   z=[[float(r[c]) if r.get(c) not in (None, "") else None for r in rows] for c in cols])
+        out.pop("series", None)
         return out
     if rows and "I" in rows[0]:                              # an emission spectrum
         pairs = [(a, float(r["I"])) for a, r in zip(x, rows) if r.get("I") not in (None, "") and r.get("saturated") != "1"]

@@ -516,9 +516,11 @@ From EzSpec's own runs (copies on Nicola's Mac: `Sample A_EM_2026-12-17T15-14-18
   (`saturated_nm`, why and the fix: a shorter integration or a narrower band pass), the CSV keeps the computed one
   flagged; `peak` away from the excitation's scatter (within the two band passes of ex and 2 ex) and saturated
   pixels, its rule said with it. An EEM: the matrix CSV (rows emission, columns ex_<nm>) and the raw counts' CSV.
-- Plot pages: labt's are lines, so an EEM is one emission spectrum per excitation; a map (contour/heat map) page is
-  for labt to add (every translator with 2D data: ls6t's maps too).
-- `duettat view`: live, the CCD's newest raw spectrum (the corrected one needs the dark, read last); then the result.
+- Plot pages: an EEM's is a map (labt 2026.12.17.8, asked for it: a heat map with contours, colour range, log; the
+  same for ls6t's maps): excitation against emission, saturated pixels no value (grey). An emission's: lines.
+- `duettat view`: live, an emission's newest raw CCD spectrum; an EEM's matrix of raw counts filling up an
+  excitation a row (the corrected one needs the dark, read last); then the result (an EEM's as a map, its saturated
+  pixels from the counts' file).
 - The simulator: ICL's wavelengths, a dark of 600, a scatter line at the excitation (saturating), a band near 590 nm
   excited best near 520; corrections 1 (said in the result) when the file is not there.
 - Not done: the CCD's accumulations (EzSpec's "Detector Accumulations": ACQ_AVG_MODE/COUNT, not yet seen other than
