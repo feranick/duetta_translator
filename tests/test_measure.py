@@ -140,6 +140,21 @@ def test_stop_sends_acqstop_and_waits_for_icl(tmp_path):
 # ---------------------------------------------------------------- the session window's keeper
 
 
+def test_stop_waits_for_a_moving_wheel(tmp_path):
+    # F4 (2026-12-18): a STOP mid-scan left the excitation filter wheel "Moving" in the request's after-state
+    from duetta_translator import icl
+    moving = STATUS_XML.replace(b'<ex_filterwheel uid="8" position="Open"/>', b'<ex_filterwheel uid="8" position="Moving"/>')
+    f = _icl(["LMB_Stopping", "Idle", "Idle", "Idle"])
+    f.answers["inst_status"] = [b"\r\n" + moving + b"\r\n0\r\n", b"\r\n" + STATUS_XML + b"\r\n0\r\n"]
+    try:
+        with icl.Client("127.0.0.1", f.port, timeout_s=5) as c:
+            assert measure.stop(c, poll_s=0.01) == "Idle"
+            assert measure.moving(c) == []
+    finally:
+        f.close()
+    assert f.seen.count("inst_status") >= 2
+
+
 def test_keeper_starts_icl_only_with_ezspec_closed(monkeypatch, tmp_path):
     started = []
     k = iclhost.Keeper(start=lambda: started.append(1) or None, answers=lambda: None,

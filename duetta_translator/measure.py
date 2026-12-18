@@ -12,6 +12,7 @@ channel (iclhost.py). What `icl-acquire` learnt at the Duetta (TESTING.md R8-R12
 from __future__ import annotations
 
 import time
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 from . import acq, acquire, icl, iclhost
@@ -60,13 +61,27 @@ def initialize(c: icl.Client, stopped, timeout_s: float = 120.0, poll_s: float =
         time.sleep(poll_s)
 
 
+def moving(c: icl.Client) -> list[str]:
+    """The parts inst_status says are moving now (a value "Moving")."""
+    r = c.ask("inst_status")
+    if not r.ok:
+        return []
+    try:
+        parts = _xml(r.values)
+    except (ET.ParseError, ValueError):
+        return []
+    return sorted(f"{part}.{k}" for part, attrs in parts.items() if isinstance(attrs, dict)
+                  for k, v in attrs.items() if str(v).strip().lower() == "moving")
+
+
 def stop(c: icl.Client, settle_s: float = 15.0, poll_s: float = 0.5) -> str | None:
-    """inst_acqStop, then ICL followed until it is no longer busy; its last state."""
+    """inst_acqStop, then ICL followed until it is no longer busy and no part is still moving (F4, 2026-12-18: a
+    STOP mid-scan left the excitation filter wheel "Moving" in the request's after-state); ICL's last state."""
     c.ask("inst_acqStop")
     t0, st = time.monotonic(), None
     while time.monotonic() - t0 < settle_s:
         st = c.ask("inst_getInstState").value
-        if not any(w in (st or "").lower() for w in BUSY):
+        if not any(w in (st or "").lower() for w in BUSY) and not moving(c):
             break
         time.sleep(poll_s)
     return st
