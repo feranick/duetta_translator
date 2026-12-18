@@ -327,3 +327,7 @@ window, and an old view window says so.
 | F5 | An `emission` with `em_band_pass_nm` 10 (or any band pass EzSpec's corrections lack) | either measured with its corrections, or refused before anything moves naming the missing curve | remote |
 
 F1 (2026-12-17 16:24, done): the CCD's data decoded (planning.md "The CCD's data"): element type 4 (float32), sub-kind 1 the CCD's wavelengths once a phase (EzSpec's emission axis exactly), sub-kind 2 one spectrum a point (2048 counts, 65535 saturated); the replay's spectra equal EzSpec's run's to 1-4 % (the suspension), each excitation in its order.
+
+F2 (2026-12-18 10:59, 2026.12.17.15, from a chat): passed. 460 pixels 539.66-750 nm in 7.2 s, `corrections` EzSpec's file at the PC, no saturation, peak 597.7 nm, 4089 counts/µA (EzSpec's EM of 2026-12-17 15:14: 596.7 nm, 4370); against EzSpec's run pixel by pixel ours/EzSpec 0.93 (0.89-1.03), the same shape.
+F3 (11:00): passed. 36 excitations in 15.6 s, 743 emission points, the heat map in the chat; saturated: the scatter at each excitation from 400 nm up (119 pixels in all); peak ex 540 nm, em 597.2 nm, 5048 counts/µA (EzSpec's EEM of 15:20: 540, 598.6, 5256); ours/EzSpec per excitation 0.91-0.98 (median), uniform across the map: the suspension a day older (the formula is EzSpec's to 2e-16 on its own data).
+
