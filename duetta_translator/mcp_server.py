@@ -12,7 +12,7 @@ import argparse
 import functools
 import inspect
 
-from . import api, studies
+from . import __version__, api, studies
 
 try:  # MCP Python SDK 2.x
     from mcp.server.mcpserver import MCPServer as _Server
@@ -78,7 +78,11 @@ def instructions(rules: str = "") -> str:
 
 
 INSTRUCTIONS = instructions(getattr(studies, "REPORTING_RULES", ""))
-server = _Server("duettat", instructions=INSTRUCTIONS)
+try:  # serverInfo.version: duettat's own (labt 2026.12.18.1, duettat: it was "")
+    server = _Server("duettat", instructions=INSTRUCTIONS, version=__version__)
+except TypeError:  # SDK 1.x: FastMCP takes no version; its low-level server does (else it gives mcp's own)
+    server = _Server("duettat", instructions=INSTRUCTIONS)
+    server._mcp_server.version = __version__
 USER_TOOLS = ("study_format", "validate_studies", "instrument", "run_studies", "study_status", "confirm", "cancel",
               "jobs", "get_file")       # what a facility user's session serves (labt.sessions.MCPTools)
 

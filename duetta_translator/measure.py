@@ -74,15 +74,18 @@ def moving(c: icl.Client) -> list[str]:
                   for k, v in attrs.items() if str(v).strip().lower() == "moving")
 
 
-def stop(c: icl.Client, settle_s: float = 15.0, poll_s: float = 0.5) -> str | None:
-    """inst_acqStop, then ICL followed until it is no longer busy and no part is still moving (F4, 2026-12-18: a
-    STOP mid-scan left the excitation filter wheel "Moving" in the request's after-state); ICL's last state."""
+def stop(c: icl.Client, settle_s: float = 15.0, poll_s: float = 0.5, moving_s: float = 5.0) -> str | None:
+    """inst_acqStop, then ICL followed until it is no longer busy, and for at most moving_s more while a part still
+    says "Moving" (F4, 2026-12-18: a STOP mid-scan left the excitation filter wheel "Moving"; ICL kept saying so,
+    Idle, until the next request moved it: not waited for longer). ICL's last state."""
     c.ask("inst_acqStop")
-    t0, st = time.monotonic(), None
+    t0, st, idle_at = time.monotonic(), None, None
     while time.monotonic() - t0 < settle_s:
         st = c.ask("inst_getInstState").value
-        if not any(w in (st or "").lower() for w in BUSY) and not moving(c):
-            break
+        if not any(w in (st or "").lower() for w in BUSY):
+            idle_at = idle_at or time.monotonic()
+            if not moving(c) or time.monotonic() - idle_at >= moving_s:
+                break
         time.sleep(poll_s)
     return st
 

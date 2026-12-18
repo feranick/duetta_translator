@@ -155,6 +155,22 @@ def test_stop_waits_for_a_moving_wheel(tmp_path):
     assert f.seen.count("inst_status") >= 2
 
 
+def test_stop_does_not_wait_long_for_a_wheel_icl_keeps_moving(tmp_path):
+    # F5 (2026-12-18): after the stop ICL said Idle and the wheel "Moving" until the next request moved it
+    import time as _t
+    from duetta_translator import icl
+    moving = STATUS_XML.replace(b'<ex_filterwheel uid="8" position="Open"/>', b'<ex_filterwheel uid="8" position="Moving"/>')
+    f = _icl(["Idle"])
+    f.answers["inst_status"] = [b"\r\n" + moving + b"\r\n0\r\n"]
+    try:
+        with icl.Client("127.0.0.1", f.port, timeout_s=5) as c:
+            t0 = _t.monotonic()
+            assert measure.stop(c, poll_s=0.01, moving_s=0.3) == "Idle"
+            assert _t.monotonic() - t0 < 3 and measure.moving(c) == ["ex_filterwheel.position"]
+    finally:
+        f.close()
+
+
 def test_keeper_starts_icl_only_with_ezspec_closed(monkeypatch, tmp_path):
     started = []
     k = iclhost.Keeper(start=lambda: started.append(1) or None, answers=lambda: None,
