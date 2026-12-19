@@ -1,5 +1,5 @@
 """duettat: lets LLM-based tools run the Duetta (Duetta), on labt (lab_translator)."""
-__version__ = "2026.12.19.8"           # YYYY.MM.DD.N; the tag the same
+__version__ = "2026.12.19.9"           # YYYY.MM.DD.N; the tag the same
 
 
 def _installing() -> bool:
