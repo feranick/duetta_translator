@@ -87,3 +87,17 @@ def test_malformed_xml_in_status_and_snapshot_is_caught(icl):
     snap = instrument.local().snapshot()
     assert snap["reachable"] and snap["ready"] and "not valid XML" in snap["configuration"]["error"]
     assert snap["order_sorting_crossovers_nm"] == [700.0, 440.0]
+
+
+def test_status_and_snapshot_each_use_a_single_tcp_connection(icl, monkeypatch):
+    from duetta_translator import icl as icl_mod
+    icl(READY)
+    opens = []
+    orig_open = icl_mod.Client.open
+    monkeypatch.setattr(icl_mod.Client, "open", lambda self: (opens.append(1), orig_open(self))[1])
+    assert instrument.local().status()["ready"]
+    assert len(opens) == 1
+    opens.clear()
+    snap = instrument.local().snapshot()
+    assert snap["ready"] and snap["order_sorting_crossovers_nm"] == [700.0, 440.0]
+    assert len(opens) == 1

@@ -192,3 +192,22 @@ def test_view_draws_the_ccd_live(tmp_path):
                         "em_nm": [400, 750], "ex_nm": [600, 590, 580, 570], "started": time.time(), "done": False})
     v = viewer.collect()                                       # an EEM's: the matrix filling up
     assert v["kind"] == "map" and v["y"] == [570, 580, 590, 600] and v["z"][0][0] is None and v["z"][1][0] == 1180.0
+
+
+def test_precomputed_m_factors_and_cached_curves(tmp_path, monkeypatch):
+    import xml.etree.ElementTree as ET
+    p = _corrections(tmp_path / "c.ezspec_data")
+    parses = []
+    orig_parse = ET.parse
+    monkeypatch.setattr(ET, "parse", lambda *a, **k: (parses.append(1), orig_parse(*a, **k))[1])
+    corr1 = fluorescence.load(5, 5, p)
+    corr2 = fluorescence.load(5, 5, p)
+    assert len(parses) == 1 and corr1["m"] == corr2["m"]
+    _corrections(p, m=3.0, x=4.0)                              # modified file invalidates cache
+    corr3 = fluorescence.load(5, 5, p)
+    assert len(parses) == 2 and corr3["m"][0][1] == 3.0
+    pix = fluorescence.pixels(AXIS, 500, 510)
+    frame, dark = [1200.0] * 2048, [600.0] * 2048
+    a = fluorescence.emission(frame, dark, 0.5, 0.1, 520, AXIS, pix, corr3)
+    b = fluorescence.emission(frame, dark, 0.5, 0.1, 520, AXIS, pix, corr3, factors=fluorescence.m_factors(AXIS, pix, corr3))
+    assert a == b

@@ -53,20 +53,26 @@ def find_exe() -> str | None:
     env = os.environ.get("DUETTAT_ICL_EXE")
     if env and Path(env).is_file():
         return env
-    for root in (os.environ.get("ProgramFiles"), os.environ.get("ProgramFiles(x86)"), r"C:\Program Files"):
-        if not root:
-            continue
-        for p in [Path(root) / "HORIBA Scientific" / "EzSpec" / "icl.exe",
-                  *map(Path, glob.glob(str(Path(root) / "HORIBA*" / "**" / "icl.exe"), recursive=True))]:
-            if p.is_file():
-                return str(p)
+    roots = [r for r in (os.environ.get("ProgramFiles"), os.environ.get("ProgramFiles(x86)"), r"C:\Program Files") if r]
+    for root in roots:
+        direct = Path(root) / "HORIBA Scientific" / "EzSpec" / "icl.exe"
+        if direct.is_file():
+            return str(direct)
+    for root in roots:
+        for hit in glob.glob(str(Path(root) / "HORIBA*" / "**" / "icl.exe"), recursive=True):
+            if Path(hit).is_file():
+                return hit
     return None
 
 
 def ezspec_running() -> list[str]:
-    from . import discovery
-    return sorted({p["name"] for p in discovery.processes(ports=False)
-                   if (p.get("name") or "").lower() in icl.EZSPEC_PROGRAMS})
+    import psutil
+    out = set()
+    for p in psutil.process_iter(["name"]):
+        name = p.info.get("name") or ""
+        if name.lower() in icl.EZSPEC_PROGRAMS:
+            out.add(name)
+    return sorted(out)
 
 
 def icl_answers(timeout_s: float = 3.0) -> str | None:

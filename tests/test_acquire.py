@@ -163,3 +163,18 @@ def test_records_summarise_new_kinds_of_packets():
     ccd = struct.pack("<HHHHIII", 0xAA55, 1, 2, 0, 4, 7, 0) + struct.pack("<4H", 600, 610, 620, 630)
     r = acquire.records(META + DATA + ccd)
     assert {(x["kind"], x["sub"], x["element_type"]) for x in r} == {(3, 0, 1), (2, 0, 4), (1, 7, 2)}
+
+
+def test_stream_decoder_handles_arbitrary_chunk_boundaries():
+    settings = b"0,0,2,520,11,5"
+    reading = struct.pack("<HfffI", 0, 0.5, 0.4, -0.05, 90)
+    head = lambda etype, count, sub: struct.pack("<HHHHIII", 0xAA55, 1, etype, 0, count, sub, 0)  # noqa: E731
+    axis = struct.pack("<4f", 400.0, 500.0, 600.0, 700.0)
+    frame = struct.pack("<4f", 10.0, 20.0, 30.0, 40.0)
+    blob = (b"\x55junk" + head(4, 4, 1) + axis + head(1, len(settings), 4) + settings
+            + head(1, len(reading), 3) + reading + head(4, 4, 2) + frame)
+    dec = acquire.StreamDecoder(want_frames=True)
+    for step in range(0, len(blob), 7):
+        dec.feed(blob[step:step + 7])
+    assert dec.points() == acquire.points(blob)
+    assert dec.frames() == acquire.frames(blob) and dec.frames()["frames"] == [[10.0, 20.0, 30.0, 40.0]]

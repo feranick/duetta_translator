@@ -19,9 +19,13 @@ from __future__ import annotations
 import bisect
 import os
 import xml.etree.ElementTree as ET
+from operator import itemgetter
 from pathlib import Path
 
 from .acquire import SATURATED
+
+_X = itemgetter(0)
+_CURVE_CACHE: dict[Path, tuple[tuple[int, int], dict[str, list[tuple[float, float]]]]] = {}
 
 # Where EzSpec keeps the Duetta's corrections at the PC (its EzSpec.log: "copying instrument file from
 # C:/ProgramData/HORIBA Scientific/EzSpec/instrument/corrections.ezspec_data"); DUETTAT_CORRECTIONS overrides.
@@ -36,12 +40,19 @@ def corrections_path() -> Path:
 
 def read_curves(path: Path) -> dict[str, list[tuple[float, float]]]:
     """Every trace in an EzSpec data file (its FelixTrace elements): {name: [(x, y)], ...} (the first of a name)."""
+    path = Path(path)
+    st = path.stat()
+    key = (st.st_mtime_ns, st.st_size)
+    hit = _CURVE_CACHE.get(path)
+    if hit is not None and hit[0] == key:
+        return hit[1]
     out: dict = {}
     for tr in ET.parse(path).getroot().iter("FelixTrace"):
         name = tr.findtext("Name") or ""
         if name in out:
             continue
         out[name] = [(float(p.findtext("X")), float(p.findtext("Y"))) for p in tr.iter("Pt_D")]
+    _CURVE_CACHE[path] = (key, out)
     return out
 
 
@@ -69,12 +80,11 @@ def load(ex_bandpass: float, em_bandpass: float, path: Path | None = None, flat_
 
 def interp(curve: list[tuple[float, float]], at: float) -> float:
     """The curve at `at`, linear between its points, its end values beyond them (numpy.interp's)."""
-    xs = [p[0] for p in curve]
-    if at <= xs[0]:
+    if at <= curve[0][0]:
         return curve[0][1]
-    if at >= xs[-1]:
+    if at >= curve[-1][0]:
         return curve[-1][1]
-    j = bisect.bisect_right(xs, at)
+    j = bisect.bisect_right(curve, at, key=_X)
     (x0, y0), (x1, y1) = curve[j - 1], curve[j]
     return y0 + (y1 - y0) * (at - x0) / (x1 - x0)
 
@@ -84,17 +94,23 @@ def pixels(axis: list[float], lo: float, hi: float, edge: float = EDGE_NM) -> li
     return sorted((i for i, w in enumerate(axis) if lo - edge <= w <= hi + edge), key=lambda i: axis[i])
 
 
+def m_factors(axis: list[float], pix: list[int], corr: dict) -> list[float]:
+    """The emission correction MCorrect at each pixel of `pix`, computed once per EEM."""
+    m = corr["m"]
+    return [interp(m, axis[i]) for i in pix]
+
+
 def emission(frame: list[float], dark: list[float], ref_ua: float, dark_ref_ua: float, ex_nm: float,
-             axis: list[float], pix: list[int], corr: dict) -> list[dict]:
+             axis: list[float], pix: list[int], corr: dict,
+             factors: list[float] | None = None) -> list[dict]:
     """One excitation's emission spectrum: [{nm, I, counts, saturated}] over `pix` (EzSpec's formula)."""
     xc = interp(corr["x"], ex_nm)
     den = (ref_ua - dark_ref_ua) * xc
-    out = []
-    for i in pix:
-        sat = frame[i] >= SATURATED
-        val = None if den == 0 else (frame[i] - dark[i]) * interp(corr["m"], axis[i]) / den
-        out.append({"nm": axis[i], "I": val, "counts": frame[i], "saturated": sat})
-    return out
+    mf = m_factors(axis, pix, corr) if factors is None else factors
+    if den == 0:
+        return [{"nm": axis[i], "I": None, "counts": frame[i], "saturated": frame[i] >= SATURATED} for i in pix]
+    return [{"nm": axis[i], "I": (frame[i] - dark[i]) * f / den, "counts": frame[i],
+             "saturated": frame[i] >= SATURATED} for i, f in zip(pix, mf)]
 
 
 def saturated_ranges(rows: list[dict]) -> list[list[float]]:

@@ -449,6 +449,20 @@ def test_unreadable_lid_is_not_reported_as_lid_open(tmp_path):
     assert "inst_acqStop" in f2.seen
 
 
+def test_one_unreadable_lid_answer_is_asked_again(tmp_path, monkeypatch):
+    # Nicola, 2026-12-19: one inst_status that cannot be read does not end a measurement; the lid is asked again
+    rec = tmp_path / "binary.bin"
+    good, bad = b"\r\n" + STATUS_XML + b"\r\n0\r\n", b"\r\n<instrument broken\r\n0\r\n"
+    f = _icl(["Idle", "Prepping", "Prepped", "LMB_Running", "LMB_Running", "Stopped", "Idle"])
+    f.answers["inst_status"] = [bad, good, good, bad, good]          # before the scan, and during it
+    _feed(f, rec, _phase_bytes(SETS))
+    try:
+        out = measure.run_phase(SETS, lambda: False, poll_s=0.01, port=f.port, keeper=_keeper(rec), tail_s=0.05)
+    finally:
+        f.close()
+    assert len(out["points"]) == 5 and "inst_acqStop" not in f.seen
+
+
 def test_stop_uses_fresh_client_when_socket_breaks_mid_scan(tmp_path, monkeypatch):
     from duetta_translator import icl
     f = _icl(["Idle", "Prepped", "LMB_Running", "Idle"])
@@ -527,3 +541,63 @@ def test_same_second_blanks_and_samples_do_not_collide(chat_answers, monkeypatch
     s1 = _yes(api.run_studies({"s": {"kind": "absorbance", "label": "A"}}, wait_s=0, inline=True))
     s2 = _yes(api.run_studies({"s": {"kind": "absorbance", "label": "A"}}, wait_s=0, inline=True))
     assert s1["results"]["s"]["file"] != s2["results"]["s"]["file"]
+
+
+def test_run_phase_exits_promptly_when_complete_and_waits_for_interleaved_nm(tmp_path):
+    # Complete packets already present: exits well under tail_s (1.5 s) even without sleeping 2 * 0.75 s
+    rec = tmp_path / "fast.bin"
+    f = _icl(["Idle", "Prepped", "LMB_Running", "Stopped", "Idle"])
+    _feed(f, rec, _phase_bytes(SETS))
+    t0 = time.monotonic()
+    try:
+        out = measure.run_phase(SETS, lambda: False, poll_s=0.01, port=f.port, keeper=_keeper(rec), tail_s=1.5)
+    finally:
+        f.close()
+    assert len(out["points"]) == 5 and time.monotonic() - t0 < 0.8
+
+    # Interleaved packets: reading (sub 3) arrives first, settings/nm (sub 4) arrives slightly later
+    rec2 = tmp_path / "late_nm.bin"
+    one = acq.absorbance_sets(500, 502, 2, 0.05, 5)
+    p_read = (_packet(1, 3, struct.pack("<HfffI", 0, 0.5, 0.4, 0.0, 0))
+              + _packet(1, 3, struct.pack("<HfffI", 1, 0.5, 0.4, 0.0, 90)))
+    p_set = (_packet(1, 4, b"0,0,2,502,11,5") + _packet(1, 4, b"0,1,2,500,11,5"))
+    f2 = _icl(["Idle", "Prepped", "LMB_Running", "Stopped", "Idle"])
+
+    def staggered():
+        until(lambda: "inst_acqStart" in f2.seen, timeout=10)
+        with open(rec2, "ab") as fh:
+            fh.write(p_read)
+        time.sleep(0.08)
+        with open(rec2, "ab") as fh:
+            fh.write(p_set)
+    threading.Thread(target=staggered, daemon=True).start()
+    try:
+        out2 = measure.run_phase(one, lambda: False, poll_s=0.01, port=f2.port, keeper=_keeper(rec2), tail_s=0.5)
+    finally:
+        f2.close()
+    assert [p["nm"] for p in out2["points"]] == [502.0, 500.0]
+
+
+def test_find_exe_skips_glob_when_default_exists_and_ezspec_running_uses_name_only(tmp_path, monkeypatch):
+    import psutil
+    exe = tmp_path / "HORIBA Scientific" / "EzSpec" / "icl.exe"
+    exe.parent.mkdir(parents=True)
+    exe.write_bytes(b"MZ")
+    monkeypatch.delenv("DUETTAT_ICL_EXE", raising=False)
+    monkeypatch.setenv("ProgramFiles", str(tmp_path))
+    monkeypatch.delenv("ProgramFiles(x86)", raising=False)
+    monkeypatch.setattr(iclhost.glob, "glob", lambda *a, **k: (_ for _ in ()).throw(AssertionError("glob called")))
+    assert iclhost.find_exe() == str(exe)
+
+    seen_attrs = []
+
+    class FakeProc:
+        def __init__(self, name):
+            self.info = {"name": name}
+
+    def fake_iter(attrs=None):
+        seen_attrs.append(list(attrs or []))
+        return [FakeProc("python.exe"), FakeProc("DeveloperMode.exe")]
+
+    monkeypatch.setattr(psutil, "process_iter", fake_iter)
+    assert iclhost.ezspec_running() == ["DeveloperMode.exe"] and seen_attrs == [["name"]]

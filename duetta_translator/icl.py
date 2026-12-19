@@ -28,6 +28,7 @@ PORT = 25000
 # binaryChannel::incomingConnection; planning.md "The data path"): duettat never connects to it beside EzSpec.
 BINARY_PORT = 25001
 PROMPT = "cmd: "
+_PROMPT_BYTES = PROMPT.encode()
 _LEVEL = re.compile(r"^\[([A-Z])\]:\s*(.*)$")
 
 
@@ -132,12 +133,12 @@ class Client:
 
     def _until_prompt(self, timeout_s: float | None = None) -> str:
         deadline = time.monotonic() + (timeout_s or self.timeout_s)
-        buf = b""
-        while not buf.endswith(PROMPT.encode()):
+        buf = bytearray()
+        while not buf.endswith(_PROMPT_BYTES):
             left = deadline - time.monotonic()
             if left <= 0:
                 raise IclError(f"ICL did not finish its answer within {timeout_s or self.timeout_s} s "
-                               f"(so far: {buf.decode('utf-8', 'replace')[-200:]!r})")
+                               f"(so far: {buf[-200:].decode('utf-8', 'replace')!r})")
             self.sock.settimeout(left)
             try:
                 b = self.sock.recv(4096)
@@ -147,8 +148,8 @@ class Client:
                 raise IclError(f"ICL's connection broke: {ex}") from ex
             if not b:
                 raise IclError("ICL closed the connection")
-            buf += b
-        return buf.decode("utf-8", "replace")[: -len(PROMPT)]
+            buf.extend(b)
+        return buf[:-len(_PROMPT_BYTES)].decode("utf-8", "replace")
 
 
 def parameter_names(help_reply: Reply) -> list[str]:
@@ -254,9 +255,8 @@ def initialize(person_present: bool, timeout_s: float = 120.0, poll_s: float = 2
         return {"ok": False, "errors": ["inst_initialize moves the Duetta's motors: give --yes only with a person at "
                                         "the Duetta and the sample lid closed"]}
     if ezspec_running is None:
-        from . import discovery
-        ezspec_running = [p["name"] for p in discovery.processes(ports=False)
-                          if (p.get("name") or "").lower() in EZSPEC_PROGRAMS]
+        from . import iclhost
+        ezspec_running = iclhost.ezspec_running()
     if ezspec_running:
         return {"ok": False, "errors": [f"EzSpec is open ({', '.join(ezspec_running)}): it initializes the Duetta "
                                         "itself (its EZ); duettat initializes only an ICL it runs alone"]}

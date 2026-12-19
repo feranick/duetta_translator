@@ -223,9 +223,10 @@ def _fluorescence(inst, study: dict, stopped) -> tuple[dict, list[tuple[float, l
     d = inst.measure(dark, stopped, {**ctx, "phase": "dark"})
     axis = s.get("ccd_nm")
     pix = fluorescence.pixels(axis, p["em_start_nm"], p["em_end_nm"])
+    mf = fluorescence.m_factors(axis, pix, corr)
     dp = d["points"][0]
     spectra_ = [(q["nm"], fluorescence.emission(q["ccd"], dp["ccd"], q["ref_ua"], dp["ref_ua"], q["nm"], axis, pix,
-                                                corr)) for q in s["points"]]
+                                                corr, factors=mf)) for q in s["points"]]
     meta = {"scan_s": s.get("seconds"), "dark_ref_ua": dp["ref_ua"], "ref_ua": {q["nm"]: q["ref_ua"] for q in s["points"]},
             "initialized_s": s.get("initialized_s")}
     return p, spectra_, meta, corr

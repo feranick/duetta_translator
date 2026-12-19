@@ -35,3 +35,41 @@ def test_duettat_view_is_a_command():
 def test_duettat_view_checks_and_opens(capsys):                 # pragma: no cover - needs a display
     assert cli.main(["view", "--check"]) == 0 and "can run" in capsys.readouterr().out
     assert cli.main(["view", "--close-after", "1"]) == 0
+
+
+def test_idle_collect_caches_csv_and_tracks_counts_file(tmp_path):
+    from duetta_translator import spectra
+    sdir = spectra.spectra_dir()
+    sdir.mkdir(parents=True, exist_ok=True)
+    eem = sdir / "20261219_000000_sample_eem.csv"
+    eem.write_text("em_nm,ex_400,ex_500\n500,10.0,20.0\n600,30.0,40.0\n", encoding="utf-8")
+    v1 = viewer.collect()
+    v2 = viewer.collect()
+    assert v1 is v2 and v1["kind"] == "map" and v1["z"] == [[10.0, 30.0], [20.0, 40.0]]
+    # When _counts.csv appears afterwards, cache invalidates and masks saturated pixels
+    counts = sdir / "20261219_000000_sample_eem_counts.csv"
+    counts.write_text("em_nm,ex_400,ex_500\n500,65535,1000\n600,1000,1000\n", encoding="utf-8")
+    v3 = viewer.collect()
+    assert v3 is not v1 and v3["z"] == [[None, 30.0], [20.0, 40.0]]
+    assert viewer.collect() is v3
+
+
+def test_live_collect_reads_binary_incrementally(tmp_path):
+    import struct
+    import time
+    from duetta_translator import measure
+    rec = tmp_path / "binary.bin"
+    p0 = (struct.pack("<HHHHIII", 0xAA55, 1, 1, 0, 14, 4, 0) + b"0,0,2,800,11,5"
+          + struct.pack("<HHHHIII", 0xAA55, 1, 1, 0, 18, 3, 0) + struct.pack("<HfffI", 0, 0.5, 0.4, 0.0, 0))
+    p1 = (struct.pack("<HHHHIII", 0xAA55, 1, 1, 0, 14, 4, 0) + b"0,1,2,798,11,5"
+          + struct.pack("<HHHHIII", 0xAA55, 1, 1, 0, 18, 3, 0) + struct.pack("<HfffI", 1, 0.5, 0.4, 0.0, 90))
+    t0 = time.time()
+    rec.write_bytes(p0 + p1[:10])                               # second point split mid-header
+    measure.write_live({"kind": "blank", "label": "w", "phase": "scan", "file": str(rec), "offset": 0,
+                        "expected": 2, "started": t0, "done": False})
+    v1 = viewer.collect()
+    assert v1["points"] == 1 and v1["series"][0]["x"] == [800.0]
+    with open(rec, "ab") as fh:
+        fh.write(p1[10:])                                       # rest of second point arrives
+    v2 = viewer.collect()
+    assert v2["points"] == 2 and v2["series"][0]["x"] == [800.0, 798.0]

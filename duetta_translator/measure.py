@@ -32,6 +32,18 @@ def lid(c: icl.Client) -> str | None:
         return None
 
 
+def lid_read(c: icl.Client, retries: int = 1, wait_s: float = 0.3) -> str | None:
+    """The lid as `lid`, asked again (up to `retries` more times, `wait_s` apart) while ICL's answer cannot be read:
+    one unreadable inst_status does not end a measurement (Nicola, 2026-12-19). "Open" is never asked again."""
+    state = lid(c)
+    for _ in range(retries):
+        if state in ("Open", "Closed"):
+            break
+        time.sleep(wait_s)
+        state = lid(c)
+    return state
+
+
 def ready_icl(stopped, keeper=iclhost.read_state) -> dict:
     """Refusals before anything is sent: EzSpec open, no session window keeping ICL, no data channel. The keeper's
     state otherwise."""
@@ -165,12 +177,12 @@ def run_phase(sets: list[dict], stopped, timeout_s: float = 600.0, poll_s: float
         data = Path(k["channel"]["file"])
         if state != "Idle":
             raise RuntimeError(f"ICL's state is {state!r}, not 'Idle': another acquisition? nothing sent")
-        lstate = lid(c)
+        lstate = lid_read(c)
         if lstate == "Open":
             raise RuntimeError("the sample lid is open: close it and send the request again (with the lid open, "
                                "room light reaches the detectors)")
         if lstate != "Closed":
-            raise RuntimeError(f"could not read the sample lid state from ICL (got {lstate!r}, not 'Closed'): "
+            raise RuntimeError(f"could not read the sample lid state from ICL, twice (got {lstate!r}, not 'Closed'): "
                                "nothing started")
         for cmd in ["inst_acqReset", *[acq.command(s) for s in sets], "inst_checkAcq"]:
             r = c.ask(cmd)
@@ -197,11 +209,11 @@ def run_phase(sets: list[dict], stopped, timeout_s: float = 600.0, poll_s: float
                 low = (state or "").lower()
                 if "running" in low or "busy" in low:
                     seen = True
-                    lstate = lid(c)
+                    lstate = lid_read(c)
                     if lstate == "Open":
                         raise Stopped("the sample lid was opened")
                     if lstate != "Closed":
-                        raise RuntimeError(f"could not read the sample lid state from ICL during the scan "
+                        raise RuntimeError(f"could not read the sample lid state from ICL during the scan, twice "
                                            f"(got {lstate!r}, not 'Closed')")
                 if "prepped" in low or "stopped" in low:
                     if continues >= 3:
@@ -230,23 +242,37 @@ def run_phase(sets: list[dict], stopped, timeout_s: float = 600.0, poll_s: float
     if now and Path(now) != data:
         raise RuntimeError("the session window took ICL's data channel again during the scan: its data are not whole;"
                            " send the request again")
-    pts, size, waited = [], -1, 0.0
-    while waited <= tail_s * 4:                     # the last packets after Idle (the session window appends them)
-        time.sleep(tail_s / 2)
-        waited += tail_s / 2
-        now = data.stat().st_size if data.exists() else 0
-        if now == size:
+    want_ccd = any(int(s.get("COL_CCD") or 0) for s in sets)
+    dec = acquire.StreamDecoder(want_frames=want_ccd)
+    pos, last_size = offset, -1
+    step = min(0.15, max(0.01, tail_s / 2))
+    deadline = time.monotonic() + max(tail_s * 4, step)
+    quiet_until: float | None = None
+    while True:                                     # the last packets after Idle (the session window appends them)
+        cur_size = data.stat().st_size if data.exists() else 0
+        if cur_size > pos:
+            with open(data, "rb") as f:
+                f.seek(pos)
+                chunk = f.read()
+            pos += len(chunk)
+            dec.feed(chunk)
+        pts = dec.points()
+        ccd = dec.frames() if want_ccd else None
+        if (len(pts) >= expected and all(p["nm"] is not None for p in pts)
+                and (not want_ccd or (bool(ccd["nm"]) and len(ccd["frames"]) >= expected))):
             break
-        size = now
-    with open(data, "rb") as f:
-        f.seek(offset)
-        raw = f.read()
-    pts = acquire.points(raw)
+        now_t = time.monotonic()
+        if cur_size != last_size:
+            last_size = cur_size
+            quiet_until = now_t + tail_s
+        if now_t >= deadline or (quiet_until is not None and now_t >= quiet_until):
+            break
+        time.sleep(min(step, max(0.0, deadline - now_t)))
     write_live({**info, "done": True})
     if len(pts) != expected:
         raise RuntimeError(f"{len(pts)} points read from ICL's data channel, {expected} expected")
-    if any(int(s.get("COL_CCD") or 0) for s in sets):
-        attach_ccd(out, pts, acquire.frames(raw))
+    if want_ccd:
+        attach_ccd(out, pts, ccd)
     out["points"] = pts
     return out
 

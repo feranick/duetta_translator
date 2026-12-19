@@ -11,6 +11,7 @@ EzSpec takes EzSpec's data away), ICL "Idle". Any error, timeout or Ctrl+C sends
 """
 from __future__ import annotations
 
+import array
 import json
 import re
 import signal
@@ -62,43 +63,8 @@ def parse(data: bytes) -> dict:
 # u16 point, float32 the reference detector, float32 the absorbance detector, float32 aux, u32 ms from the start.
 # The detectors' values equal EzSpec's "Ref" and "Abs" traces for the same sample to within 1-4 % (TESTING.md R8).
 POINT = struct.Struct("<HfffI")
-
-
-def points(data: bytes) -> list[dict]:
-    """The readings in a recorded stream, one per point, with its settings: nm (the monochromator's position, ICL's
-    id 2), ref_ua, abs_ua, aux, ms (from the run's start), and the point's settings as ICL sent them (`settings`)."""
-    readings, settings, i = {}, {}, 0
-    while i + HEADER <= len(data):
-        magic, kind, etype, _f6, count, f12, _f16 = struct.unpack_from("<HHHHIII", data, i)
-        size = SIZE.get(etype)
-        if magic != MAGIC or size is None or count * size > MAX_PAYLOAD:
-            j = data.find(b"\x55\xaa", i + 1)       # a record begun mid-packet (the session window's file, read
-            if j < 0:                                # from where a phase began): on to the next header
-                break
-            i = j
-            continue
-        payload = data[i + HEADER:i + HEADER + count * size]
-        i += HEADER + count * size
-        if kind != 1:
-            continue
-        sub = f12 & 0xFFFF
-        if sub == 3 and len(payload) == POINT.size:
-            n, ref, ab, aux, ms = POINT.unpack(payload)
-            readings[n] = {"ref_ua": ref, "abs_ua": ab, "aux": aux, "ms": ms}
-        elif sub == 4:
-            f = payload.decode("latin-1").rstrip("\x00").split(",")
-            if len(f) > 2 and f[1].isdigit():
-                settings[int(f[1])] = dict(zip(f[2::2], f[3::2]))
-    out = []
-    for n in sorted(readings):
-        st = settings.get(n, {})
-        try:
-            nm = float(st.get("2"))
-        except (TypeError, ValueError):
-            nm = None
-        out.append({"point": n, "nm": nm, **readings[n], "settings": st})
-    return out
-
+_HEADER_STRUCT = struct.Struct("<HHHHIII")
+_MAGIC_BYTES = b"\x55\xaa"
 
 # What F1 showed (2026-12-17 16:24, EzSpec's EEM sets replayed: planning.md "The CCD's data"): with the CCD on (a
 # fluorescence set's COL_CCD 1), kind 1 also carries element type 4 (float32), count = elements: sub-kind 1 once per
@@ -108,34 +74,102 @@ def points(data: bytes) -> list[dict]:
 SATURATED = 65535.0
 
 
+class StreamDecoder:
+    """Single-pass incremental decoder for ICL's binary stream (points and CCD frames).
+
+    Any incomplete trailing packet at the end of a fed chunk is kept until more bytes arrive.
+    """
+
+    def __init__(self, want_frames: bool = True):
+        self.want_frames = want_frames
+        self.readings: dict[int, dict] = {}
+        self.settings: dict[int, dict] = {}
+        self.ccd_nm: list[float] | None = None
+        self.ccd_frames: list[list[float]] = []
+        self._tail = bytearray()
+
+    def feed(self, chunk: bytes | bytearray | memoryview) -> None:
+        if not chunk:
+            return
+        if self._tail:
+            self._tail.extend(chunk)
+            data = bytes(self._tail)
+        else:
+            data = bytes(chunk)
+        n_data = len(data)
+        i = 0
+        while i + HEADER <= n_data:
+            magic, kind, etype, _f6, count, f12, _f16 = _HEADER_STRUCT.unpack_from(data, i)
+            size = SIZE.get(etype)
+            if magic != MAGIC or size is None or count * size > MAX_PAYLOAD:
+                j = data.find(_MAGIC_BYTES, i + 1)     # a record begun mid-packet: on to the next header
+                if j < 0:
+                    i = n_data - 1 if data[-1:] == b"\x55" else n_data
+                    break
+                i = j
+                continue
+            plen = count * size
+            end = i + HEADER + plen
+            if end > n_data:
+                break
+            if kind == 1:
+                sub = f12 & 0xFFFF
+                if sub == 3 and plen == POINT.size:
+                    n, ref, ab, aux, ms = POINT.unpack_from(data, i + HEADER)
+                    self.readings[n] = {"ref_ua": ref, "abs_ua": ab, "aux": aux, "ms": ms}
+                elif sub == 4:
+                    f = data[i + HEADER:end].decode("latin-1").rstrip("\x00").split(",")
+                    if len(f) > 2 and f[1].isdigit():
+                        self.settings[int(f[1])] = dict(zip(f[2::2], f[3::2]))
+                elif self.want_frames and etype == 4 and plen == count * 4 and sub in (1, 2):
+                    a = array.array("f")
+                    a.frombytes(data[i + HEADER:end])
+                    if sys.byteorder != "little":
+                        a.byteswap()
+                    vals = a.tolist()
+                    if sub == 1:
+                        self.ccd_nm = vals
+                    else:
+                        self.ccd_frames.append(vals)
+            i = end
+        self._tail = bytearray(data[i:])
+
+    def points(self) -> list[dict]:
+        out = []
+        for n in sorted(self.readings):
+            st = self.settings.get(n, {})
+            try:
+                nm = float(st.get("2"))
+            except (TypeError, ValueError):
+                nm = None
+            out.append({"point": n, "nm": nm, **self.readings[n], "settings": st})
+        return out
+
+    def frames(self) -> dict:
+        return {"nm": self.ccd_nm, "frames": self.ccd_frames}
+
+
+def decode(data: bytes, want_frames: bool = True) -> tuple[list[dict], dict]:
+    """One-pass decode of a recorded binary slice: (points, {"nm": ..., "frames": ...})."""
+    dec = StreamDecoder(want_frames=want_frames)
+    dec.feed(data)
+    return dec.points(), dec.frames()
+
+
+def points(data: bytes) -> list[dict]:
+    """The readings in a recorded stream, one per point, with its settings: nm (the monochromator's position, ICL's
+    id 2), ref_ua, abs_ua, aux, ms (from the run's start), and the point's settings as ICL sent them (`settings`)."""
+    dec = StreamDecoder(want_frames=False)
+    dec.feed(data)
+    return dec.points()
+
+
 def frames(data: bytes) -> dict:
     """The CCD's data in a recorded stream: {"nm": its wavelength per pixel or None, "frames": [counts per pixel],
     one per point in order}."""
-    import array
-    nm, out, i = None, [], 0
-    while i + HEADER <= len(data):
-        magic, kind, etype, _f6, count, f12, _f16 = struct.unpack_from("<HHHHIII", data, i)
-        size = SIZE.get(etype)
-        if magic != MAGIC or size is None or count * size > MAX_PAYLOAD:
-            j = data.find(b"\x55\xaa", i + 1)
-            if j < 0:
-                break
-            i = j
-            continue
-        payload = data[i + HEADER:i + HEADER + count * size]
-        i += HEADER + count * size
-        if kind != 1 or etype != 4 or len(payload) != count * 4:
-            continue
-        a = array.array("f")
-        a.frombytes(payload)
-        if sys.byteorder != "little":
-            a.byteswap()
-        sub = f12 & 0xFFFF
-        if sub == 1:
-            nm = [float(x) for x in a]
-        elif sub == 2:
-            out.append([float(x) for x in a])
-    return {"nm": nm, "frames": out}
+    dec = StreamDecoder(want_frames=True)
+    dec.feed(data)
+    return dec.frames()
 
 
 class _Reader:
@@ -176,9 +210,8 @@ class _Reader:
 
 
 def _ezspec_running() -> list[str]:
-    from . import discovery
-    return [p["name"] for p in discovery.processes(ports=False)
-            if (p.get("name") or "").lower() in icl.EZSPEC_PROGRAMS]
+    from . import iclhost
+    return iclhost.ezspec_running()
 
 
 _LOG_PAIR = re.compile(r'ACQ_PID_\w+\(0x([0-9a-fA-F]+)\),([^"\s]*)')
@@ -372,17 +405,18 @@ def _done(out: dict, folder: Path, reader, ok: bool, errors: list[str], linger_s
         out.setdefault("errors", []).extend(errors)
     if reader is not None:
         reader.close(linger_s)
-        (folder / "packets.bin").write_bytes(bytes(reader.data))
-        out["binary"] = {"bytes": len(reader.data), "chunks": len(reader.chunks), "error": reader.error,
+        raw = bytes(reader.data)
+        (folder / "packets.bin").write_bytes(raw)
+        out["binary"] = {"bytes": len(raw), "chunks": len(reader.chunks), "error": reader.error,
                          "first_chunks": reader.chunks[:20], "file": str(folder / "packets.bin")}
-        parsed = parse(bytes(reader.data))
+        parsed = parse(raw)
         out["binary"]["packets"] = len(parsed["packets"])
         out["binary"]["kinds"] = sorted({(p["kind"], p["element_type"]) for p in parsed["packets"]})
         out["binary"]["stopped_at"] = parsed.get("stopped_at")
         (folder / "packets.json").write_text(json.dumps(parsed, indent=1), encoding="utf-8")
-        pts = points(bytes(reader.data))
+        pts = points(raw)
         out["binary"]["points"] = len(pts)
-        out["binary"]["records"] = records(bytes(reader.data))
+        out["binary"]["records"] = records(raw)
         if pts:
             lines = ["point,nm,ref_ua,abs_ua,aux,ms"] + [f"{p['point']},{p['nm']},{p['ref_ua']:.6g},{p['abs_ua']:.6g},"
                                                           f"{p['aux']:.6g},{p['ms']}" for p in pts]

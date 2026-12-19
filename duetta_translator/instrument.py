@@ -214,9 +214,12 @@ class Duetta(Instrument):
     def __init__(self, host: str = "127.0.0.1", port: int | None = None, timeout_s: float = 10.0):
         self.host, self.port, self.timeout_s = host, port, timeout_s
 
-    def _ask(self, *commands: str) -> dict:
+    def _client(self):
         from . import icl
-        with icl.Client(self.host, self.port or icl.PORT, self.timeout_s) as c:
+        return icl.Client(self.host, self.port or icl.PORT, self.timeout_s)
+
+    def _ask(self, *commands: str) -> dict:
+        with self._client() as c:
             return {cmd: c.ask(cmd) for cmd in commands}
 
     def status(self) -> dict:
@@ -224,21 +227,15 @@ class Duetta(Instrument):
         stay out of it, since a chat reports what it is given (C3, 2026-12-16: "polarizer open" beside the wheels)."""
         return self._status()[0]
 
-    def _status(self) -> tuple[dict, dict]:
-        """(the reading, ICL's inst_status parts: for diagnostics)."""
-        from . import icl
-        try:
-            r = self._ask("inst_getInstState")
-            state = r["inst_getInstState"].value
-            if state in ("Initializing", "Unknown", None):     # inst_status refused while initializing (-127)
-                why = (f"ICL's state is {state!r}: the Duetta is initializing; wait for 'Idle'" if state == "Initializing"
-                       else f"ICL's state is {state!r}: the Duetta is not initialized (an ICL just started: EzSpec's "
-                            "EZ initializes it, or duettat's first measurement, under its go-ahead)")
-                return {"reachable": True, "ready": False, "state": state, "why": why}, {}
-            st = self._ask("inst_status")["inst_status"]
-        except icl.IclError as ex:
-            c = ex.__cause__ or ex                              # the system's words once (C4: said twice before)
-            return {"reachable": False, "ready": False, "why": f"{NOT_OPEN}. ({type(c).__name__}: {c})"}, {}
+    def _status_on(self, c) -> tuple[dict, dict]:
+        """(the reading, ICL's inst_status parts: for diagnostics) over an open icl.Client."""
+        state = c.ask("inst_getInstState").value
+        if state in ("Initializing", "Unknown", None):     # inst_status refused while initializing (-127)
+            why = (f"ICL's state is {state!r}: the Duetta is initializing; wait for 'Idle'" if state == "Initializing"
+                   else f"ICL's state is {state!r}: the Duetta is not initialized (an ICL just started: EzSpec's "
+                        "EZ initializes it, or duettat's first measurement, under its go-ahead)")
+            return {"reachable": True, "ready": False, "state": state, "why": why}, {}
+        st = c.ask("inst_status")
         if not st.ok:
             return {"reachable": True, "ready": False, "state": state,
                     "why": "ICL's inst_status: " + "; ".join(st.errors or st.values) + f" (code {st.code})"}, {}
@@ -263,23 +260,36 @@ class Duetta(Instrument):
                 "live": {"ref_detector_ua": _f(g("ref")), "abs_detector_ua": _f(g("abs")),
                          "ccd_temperature_c": _f(g("ccd", "temperature"))}}, parts
 
+    def _status(self) -> tuple[dict, dict]:
+        """(the reading, ICL's inst_status parts: for diagnostics)."""
+        from . import icl
+        try:
+            with self._client() as c:
+                return self._status_on(c)
+        except icl.IclError as ex:
+            c = ex.__cause__ or ex                              # the system's words once (C4: said twice before)
+            return {"reachable": False, "ready": False, "why": f"{NOT_OPEN}. ({type(c).__name__}: {c})"}, {}
+
     def snapshot(self) -> dict:
         from . import icl
-        st, parts = self._status()
-        out = {**st, "time": time.time()}
-        if parts:
-            out["icl_parts"] = parts                            # ICL's own names, for diagnostics only
-        if not st.get("reachable"):
-            from . import discovery
-            out["pc"] = discovery.inventory()                   # why not: what runs on the PC, its USB devices
-            return out
-        if st.get("state") in ("Initializing", "Unknown", None):
-            return out
         try:
-            r = self._ask("inst_configuration", "inst_getErrorLog", "get node_version", "get inst_osXovers[0]",
-                          "get inst_osXovers[1]")
+            with self._client() as c:
+                st, parts = self._status_on(c)
+                out = {**st, "time": time.time()}
+                if parts:
+                    out["icl_parts"] = parts                    # ICL's own names, for diagnostics only
+                if st.get("state") in ("Initializing", "Unknown", None):
+                    return out
+                try:
+                    r = {cmd: c.ask(cmd) for cmd in ("inst_configuration", "inst_getErrorLog", "get node_version",
+                                                     "get inst_osXovers[0]", "get inst_osXovers[1]")}
+                except icl.IclError as ex:
+                    return {**out, "errors": [str(ex)]}
         except icl.IclError as ex:
-            return {**out, "errors": [str(ex)]}
+            cause = ex.__cause__ or ex
+            from . import discovery
+            return {"reachable": False, "ready": False, "why": f"{NOT_OPEN}. ({type(cause).__name__}: {cause})",
+                    "time": time.time(), "pc": discovery.inventory()}
         cfg = r["inst_configuration"]
         if cfg.ok:
             try:
