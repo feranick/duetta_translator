@@ -17,6 +17,8 @@ emission range plus those within 0.6 nm of its ends (both runs' first and last p
 from __future__ import annotations
 
 import bisect
+import hashlib
+import io
 import xml.etree.ElementTree as ET
 from operator import itemgetter
 from pathlib import Path
@@ -25,7 +27,7 @@ from . import config
 from .acquire import SATURATED
 
 _X = itemgetter(0)
-_CURVE_CACHE: dict[Path, tuple[tuple[int, int], dict[str, list[tuple[float, float]]]]] = {}
+_CURVE_CACHE: dict[Path, tuple[bytes, dict[str, list[tuple[float, float]]]]] = {}
 
 # Where EzSpec keeps the Duetta's corrections at the PC (its EzSpec.log: "copying instrument file from
 # C:/ProgramData/HORIBA Scientific/EzSpec/instrument/corrections.ezspec_data"); DUETTAT_CORRECTIONS overrides.
@@ -39,15 +41,18 @@ def corrections_path() -> Path:
 
 
 def read_curves(path: Path) -> dict[str, list[tuple[float, float]]]:
-    """Every trace in an EzSpec data file (its FelixTrace elements): {name: [(x, y)], ...} (the first of a name)."""
+    """Every trace in an EzSpec data file (its FelixTrace elements): {name: [(x, y)], ...} (the first of a name).
+    Kept per file by its bytes' digest, so a rewrite is always seen: a key of the file's time and size missed one of
+    the same size written within the clock's resolution (CI on Windows and the Mac's shared folder, 2026-12-19). Reading
+    the file's bytes costs little beside parsing its XML."""
     path = Path(path)
-    st = path.stat()
-    key = (st.st_mtime_ns, st.st_size)
+    data = path.read_bytes()
+    key = hashlib.blake2b(data, digest_size=16).digest()
     hit = _CURVE_CACHE.get(path)
     if hit is not None and hit[0] == key:
         return hit[1]
     out: dict = {}
-    for tr in ET.parse(path).getroot().iter("FelixTrace"):
+    for tr in ET.parse(io.BytesIO(data)).getroot().iter("FelixTrace"):
         name = tr.findtext("Name") or ""
         if name in out:
             continue
