@@ -143,7 +143,8 @@ def describe(kind: str | None = None, allowed_kinds=None) -> dict:
 def estimate_s(study: dict) -> float:
     k = study.get("kind")
     if k == "wait":
-        return float(study.get("seconds") or 0)
+        s = study.get("seconds")
+        return float(s) if _num(s) and s > 0 else 0.0
     if k == "reading":
         return 1.0
     if k == "diagnostics":
@@ -152,21 +153,25 @@ def estimate_s(study: dict) -> float:
         try:
             from . import spectra
             p = spectra.fl_params(study)
+            if not all(_num(p[x]) for x in ("ex_start_nm", "ex_end_nm", "ex_step_nm", "integration_s")) or p["ex_step_nm"] <= 0:
+                return 60.0
             n = int(round((p["ex_end_nm"] - p["ex_start_nm"]) / p["ex_step_nm"])) + 1
-        except (TypeError, ValueError, KeyError, ZeroDivisionError):
+        except (TypeError, ValueError, KeyError, ZeroDivisionError, OverflowError):
             return 60.0
         # F1 (2026-12-17): 36 excitations at 0.05 s in 12 s, the dark's point about 2 s; an initialization at most
-        return 25.0 + 2 * 6.0 + n * (p["integration_s"] + 0.3)
+        return 25.0 + 2 * 6.0 + max(1, n) * (p["integration_s"] + 0.3)
     if k in MEASURE_KINDS:
         try:
             from . import spectra
             p = spectra.params(study) if k == "blank" else None
-        except (TypeError, ValueError, KeyError):
-            p = None
-        if p is None:                               # an absorbance study takes its blank's range: about R8's
+            if p is None:                               # an absorbance study takes its blank's range: about R8's
+                return 75.0
+            if not all(_num(p[x]) for x in ("start_nm", "end_nm", "step_nm", "integration_s")) or p["step_nm"] <= 0:
+                return 75.0
+            n = int(round((p["end_nm"] - p["start_nm"]) / p["step_nm"])) + 1
+        except (TypeError, ValueError, KeyError, ZeroDivisionError, OverflowError):
             return 75.0
-        n = int(round((p["end_nm"] - p["start_nm"]) / p["step_nm"])) + 1
-        return 25.0 + 2 * (6.0 + n * (p["integration_s"] + 0.06))   # an initialization at most, scan + dark, twice
+        return 25.0 + 2 * (6.0 + max(1, n) * (p["integration_s"] + 0.06))   # an initialization at most, scan + dark, twice
     return 0.0
 
 
@@ -222,8 +227,10 @@ def _blank_errors(name: str, study: dict, lim: dict) -> list[str]:
             v = study[key]
             if not _num(v) or v < lo or v > hi:
                 errs.append(f"{name}: {key}: a finite number, {lo:g} to {hi:g}")
-    if "band_pass_nm" in study and study["band_pass_nm"] not in (1, 2, 3, 5, 10, 20):
-        errs.append(f"{name}: band_pass_nm: one of 1, 2, 3, 5, 10, 20")
+    if "band_pass_nm" in study:
+        v = study["band_pass_nm"]
+        if not _num(v) or v not in (1, 2, 3, 5, 10, 20):
+            errs.append(f"{name}: band_pass_nm: one of 1, 2, 3, 5, 10, 20")
     if errs:
         return errs
     from . import spectra
@@ -253,8 +260,10 @@ def _fluorescence_errors(name: str, study: dict, lim: dict) -> list[str]:
             if not _num(v) or v < lo or v > hi:
                 errs.append(f"{name}: {key}: a finite number, {lo:g} to {hi:g}")
     for key in ("ex_band_pass_nm", "em_band_pass_nm"):
-        if key in study and study[key] not in (1, 2, 3, 5, 10, 20):
-            errs.append(f"{name}: {key}: one of 1, 2, 3, 5, 10, 20")
+        if key in study:
+            v = study[key]
+            if not _num(v) or v not in (1, 2, 3, 5, 10, 20):
+                errs.append(f"{name}: {key}: one of 1, 2, 3, 5, 10, 20")
     if errs:
         return errs
     from . import spectra

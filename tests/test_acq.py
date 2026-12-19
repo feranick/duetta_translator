@@ -66,8 +66,19 @@ def test_the_command_line_is_ibl_s_format():
     assert line == "inst_appendAcqSet 0,0,1,698,15,130,17,2,18,50000,19,1,157,0,158,1,159,0,"
 
 
-@pytest.mark.parametrize("bad", [dict(start=800, end=300), dict(bandpass=4), dict(step=0)])
+@pytest.mark.parametrize("bad", [dict(start=800, end=300), dict(bandpass=4), dict(bandpass=True), dict(step=0)])
 def test_refusals(bad):
     args = dict(start=300, end=800, step=2, integration_s=0.05, bandpass=5) | bad
     with pytest.raises(ValueError):
         acq.absorbance_sets(**args)
+
+
+def test_bandpass_rejects_booleans_and_dark_set_checks():
+    for bad in (True, False, 4):
+        with pytest.raises(ValueError):
+            acq.fluorescence_sets(500, 500, 1, 0.05, bad, 5)
+        with pytest.raises(ValueError):
+            acq.dark_set(0.05, bad)
+        with pytest.raises(ValueError):
+            acq.dark_set(0.05, 5, em_bandpass=bad)
+    assert acq.dark_set(0.05, 5.0, em_bandpass=5.0)["EXC_SLIT"] == 5

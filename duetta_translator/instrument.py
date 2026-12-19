@@ -242,7 +242,11 @@ class Duetta(Instrument):
         if not st.ok:
             return {"reachable": True, "ready": False, "state": state,
                     "why": "ICL's inst_status: " + "; ".join(st.errors or st.values) + f" (code {st.code})"}, {}
-        parts = _xml(st.values)
+        try:
+            parts = _xml(st.values)
+        except (ET.ParseError, ValueError) as ex:
+            return {"reachable": True, "ready": False, "state": state,
+                    "why": f"ICL's inst_status was not valid XML: {ex}"}, {}
         g = lambda part, attr="position": (parts.get(part) or {}).get(attr)            # noqa: E731
         # EzSpec's names (its "Current Status of Duetta", 2026-12-16 11:49): ICL's ex_polarizer is EzSpec's
         # "Ex. Filter Wheel2", em_polarizer_1 its "Em.Filter Wheel2"; band passes in nm, the detectors in µA
@@ -277,7 +281,13 @@ class Duetta(Instrument):
         except icl.IclError as ex:
             return {**out, "errors": [str(ex)]}
         cfg = r["inst_configuration"]
-        out["configuration"] = _xml(cfg.values) if cfg.ok else {"errors": cfg.errors, "code": cfg.code}
+        if cfg.ok:
+            try:
+                out["configuration"] = _xml(cfg.values)
+            except (ET.ParseError, ValueError) as ex:
+                out["configuration"] = {"error": f"ICL's inst_configuration was not valid XML: {ex}"}
+        else:
+            out["configuration"] = {"errors": cfg.errors, "code": cfg.code}
         out["error_log"] = r["inst_getErrorLog"].values
         out["icl_version"] = r["get node_version"].value
         out["order_sorting_crossovers_nm"] = [_f(r["get inst_osXovers[0]"].value), _f(r["get inst_osXovers[1]"].value)]

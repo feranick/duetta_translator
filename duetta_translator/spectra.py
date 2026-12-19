@@ -70,6 +70,21 @@ def phases(p: dict) -> tuple[list[dict], list[dict]]:
     return scan, dark
 
 
+def _safe(label: str, default: str) -> str:
+    return "".join(c for c in label if c.isalnum() or c in "-_") or default
+
+
+def _unique_path(directory: Path, stem: str, suffix: str) -> Path:
+    """`directory / (stem + suffix)`, or with `_02`, `_03`, ... when that file already exists (same-second runs)."""
+    p = directory / f"{stem}{suffix}"
+    if not p.exists():
+        return p
+    n = 2
+    while (p := directory / f"{stem}_{n:02d}{suffix}").exists():
+        n += 1
+    return p
+
+
 def _csv(path: Path, rows: list[dict], cols: list[str]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     lines = [",".join(cols)] + [",".join("" if r.get(c) is None else f"{r[c]:.6g}" if isinstance(r[c], float)
@@ -87,10 +102,10 @@ def measure_blank(inst, study: dict, stopped) -> dict:
     ctx = {"kind": "blank", "label": study.get("label") or "blank"}
     s = inst.measure(scan, stopped, {**ctx, "phase": "scan"})
     d = inst.measure(dark, stopped, {**ctx, "phase": "dark"})
-    bid = time.strftime("%Y%m%d_%H%M%S")
+    blanks_dir().mkdir(parents=True, exist_ok=True)
+    bid = _unique_path(blanks_dir(), time.strftime("%Y%m%d_%H%M%S"), ".json").stem
     blank = {"id": bid, "time": time.time(), "params": p, "label": study.get("label") or "blank",
              "points": _readings(s["points"]), "dark": _readings(d["points"])[0]}
-    blanks_dir().mkdir(parents=True, exist_ok=True)
     store.write_json(blanks_dir() / f"{bid}.json", blank)
     csv = spectra_dir() / f"{bid}_blank.csv"
     _csv(csv, blank["points"], ["nm", "ref_ua", "abs_ua", "ms"])
@@ -136,27 +151,13 @@ def measure_sample(inst, study: dict, stopped) -> dict:
     sdark = _readings(d["points"])[0]
     # each ratio less its own run's dark (EzSpec: one dark per run; the blank's dark kept with it)
     bd = b["dark"]
-    ratio_b = {q["nm"]: absorbance.ratio(q["ref_ua"], q["abs_ua"], bd["ref_ua"], bd["abs_ua"]) for q in b["points"]}
     low = low_light(b["points"], bd)
-    spectrum = []
-    for q in sample:
-        point = {"nm": q["nm"], "A": None}
-        if q["nm"] in low:
-            point["why"] = f"no absorbance here: the blank lets too little light through (under {LOW_BLANK:.0%} of its most)"
-            spectrum.append(point)
-            continue
-        try:
-            t = absorbance.ratio(q["ref_ua"], q["abs_ua"], sdark["ref_ua"], sdark["abs_ua"]) / ratio_b[q["nm"]]
-            if t <= 0:
-                raise ValueError(f"transmittance {t:g}")
-            import math
-            point["A"] = -math.log10(t)
-        except (KeyError, ZeroDivisionError, ValueError) as ex:
-            point["why"] = f"no absorbance here: {ex}"
-        spectrum.append(point)
+    low_why = f"no absorbance here: the blank lets too little light through (under {LOW_BLANK:.0%} of its most)"
+    spectrum = absorbance.spectrum(sample, b["points"], sdark, blank_dark=bd, low=low, low_why=low_why,
+                                   keep_missing=True)
     label = study.get("label") or "sample"
     stamp = time.strftime("%Y%m%d_%H%M%S")
-    csv = spectra_dir() / f"{stamp}_{''.join(c for c in label if c.isalnum() or c in '-_') or 'sample'}.csv"
+    csv = _unique_path(spectra_dir(), f"{stamp}_{_safe(label, 'sample')}", ".csv")
     rows = [{**q, "A": sp["A"]} for q, sp in zip(sample, spectrum)]
     _csv(csv, rows, ["nm", "A", "ref_ua", "abs_ua", "ms"])
     out = {"label": label, "blank": b["id"], "blank_age_min": round((time.time() - b["time"]) / 60, 1),
@@ -208,10 +209,6 @@ def _excitations(s: dict) -> list[float]:
     return [float(s["EXC_MONO"]) - i * float(s.get("WL_STEP") or 0) for i in range(int(s.get("SCAN_COUNT") or 0))]
 
 
-def _safe(label: str, default: str) -> str:
-    return "".join(c for c in label if c.isalnum() or c in "-_") or default
-
-
 def _fluorescence(inst, study: dict, stopped) -> tuple[dict, list[tuple[float, list[dict]]], dict, dict]:
     """Both phases measured and computed: (params, [(ex, rows)], the dark's point, corrections)."""
     from . import fluorescence
@@ -255,7 +252,7 @@ def measure_emission(inst, study: dict, stopped) -> dict:
     ex, rows = specs[0]
     label = study.get("label") or "sample"
     stamp = time.strftime("%Y%m%d_%H%M%S")
-    csv = spectra_dir() / f"{stamp}_{_safe(label, 'sample')}_em{ex:g}.csv"
+    csv = _unique_path(spectra_dir(), f"{stamp}_{_safe(label, 'sample')}_em{ex:g}", ".csv")
     _csv(csv, [{**r, "nm": round(r["nm"], 4), "saturated": int(r["saturated"])} for r in rows],
          ["nm", "I", "counts", "saturated"])
     sat = fluorescence.saturated_ranges(rows)
@@ -287,7 +284,7 @@ def measure_eem(inst, study: dict, stopped) -> dict:
     p, specs, meta, corr = _fluorescence(inst, study, stopped)
     label = study.get("label") or "sample"
     stamp = time.strftime("%Y%m%d_%H%M%S")
-    base = spectra_dir() / f"{stamp}_{_safe(label, 'sample')}_eem"
+    base = _unique_path(spectra_dir(), f"{stamp}_{_safe(label, 'sample')}_eem", ".csv").with_suffix("")
     exs = sorted(ex for ex, _ in specs)
     by_ex = {ex: rows for ex, rows in specs}
     ems = [r["nm"] for r in specs[0][1]]

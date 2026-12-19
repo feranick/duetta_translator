@@ -84,7 +84,8 @@ def _series_live(info: dict) -> dict:
             b = spectra.find_blank(info["blank"])
             d = b["dark"]
             low = spectra.low_light(b["points"], d)
-            ratio_b = {q["nm"]: (q["abs_ua"] - d["abs_ua"]) / (q["ref_ua"] - d["ref_ua"]) for q in b["points"]}
+            ratio_b = {q["nm"]: (q["abs_ua"] - d["abs_ua"]) / (q["ref_ua"] - d["ref_ua"])
+                       for q in b["points"] if q["ref_ua"] != d["ref_ua"]}
             xs, ys = [], []
             for p in pts:
                 rb = None if p["nm"] in low else ratio_b.get(p["nm"])

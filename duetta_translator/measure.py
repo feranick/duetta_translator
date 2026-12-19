@@ -22,9 +22,14 @@ BUSY = ("prepping", "running", "busy", "stopping", "initializing")
 
 
 def lid(c: icl.Client) -> str | None:
-    """The sample lid now (inst_status' sample_lid lidState: "Open" or "Closed")."""
+    """The sample lid now (inst_status' sample_lid lidState: "Open" or "Closed", or None when unreadable)."""
     r = c.ask("inst_status")
-    return (_xml(r.values).get("sample_lid") or {}).get("lidState") if r.ok else None
+    if not r.ok:
+        return None
+    try:
+        return (_xml(r.values).get("sample_lid") or {}).get("lidState")
+    except (ET.ParseError, ValueError):
+        return None
 
 
 def ready_icl(stopped, keeper=iclhost.read_state) -> dict:
@@ -90,6 +95,21 @@ def stop(c: icl.Client, settle_s: float = 15.0, poll_s: float = 0.5, moving_s: f
     return st
 
 
+def _safe_stop(c: icl.Client | None, host: str, port: int) -> str | None:
+    """Stop ICL, opening a fresh connection when the current one failed or may be desynced (timed out). Never raises
+    IclError, so the caller's original error or Stopped is preserved."""
+    if c is not None:
+        try:
+            return stop(c)
+        except icl.IclError:
+            c.close()
+    try:
+        with icl.Client(host, port, timeout_s=10.0) as fresh:
+            return stop(fresh)
+    except icl.IclError as ex:
+        return f"stop failed: {ex}"
+
+
 def fresh_channel(init_started: float, idle_at: float, stopped, keeper=iclhost.read_state, wait_s: float = 20.0,
                   poll_s: float = 0.5) -> dict:
     """The keeper's state once it has looked again after the initialization (idle_at, time.time()) and holds a data
@@ -145,9 +165,13 @@ def run_phase(sets: list[dict], stopped, timeout_s: float = 600.0, poll_s: float
         data = Path(k["channel"]["file"])
         if state != "Idle":
             raise RuntimeError(f"ICL's state is {state!r}, not 'Idle': another acquisition? nothing sent")
-        if lid(c) != "Closed":
+        lstate = lid(c)
+        if lstate == "Open":
             raise RuntimeError("the sample lid is open: close it and send the request again (with the lid open, "
                                "room light reaches the detectors)")
+        if lstate != "Closed":
+            raise RuntimeError(f"could not read the sample lid state from ICL (got {lstate!r}, not 'Closed'): "
+                               "nothing started")
         for cmd in ["inst_acqReset", *[acq.command(s) for s in sets], "inst_checkAcq"]:
             r = c.ask(cmd)
             if not r.ok:
@@ -173,8 +197,12 @@ def run_phase(sets: list[dict], stopped, timeout_s: float = 600.0, poll_s: float
                 low = (state or "").lower()
                 if "running" in low or "busy" in low:
                     seen = True
-                    if lid(c) != "Closed":
+                    lstate = lid(c)
+                    if lstate == "Open":
                         raise Stopped("the sample lid was opened")
+                    if lstate != "Closed":
+                        raise RuntimeError(f"could not read the sample lid state from ICL during the scan "
+                                           f"(got {lstate!r}, not 'Closed')")
                 if "prepped" in low or "stopped" in low:
                     if continues >= 3:
                         raise RuntimeError(f"ICL still {state!r} after {continues} inst_acqContinue")
@@ -189,11 +217,13 @@ def run_phase(sets: list[dict], stopped, timeout_s: float = 600.0, poll_s: float
                 time.sleep(poll_s)
         except Stopped as ex:
             write_live({**info, "done": True, "stopped": str(ex)})
-            out["stopped_state"] = stop(c)
+            out["stopped_state"] = _safe_stop(c, host, port or icl.PORT)
             raise Stopped(f"{ex}: ICL stopped ({out['stopped_state']})") from ex
         except Exception as ex:
             write_live({**info, "done": True, "stopped": f"{type(ex).__name__}: {ex}"})
-            out["stopped_state"] = stop(c)
+            if isinstance(ex, icl.IclError):
+                c.close()
+            out["stopped_state"] = _safe_stop(None if isinstance(ex, icl.IclError) else c, host, port or icl.PORT)
             raise
     out["seconds"] = round(time.monotonic() - t0, 1)
     now = (keeper().get("channel") or {}).get("file")

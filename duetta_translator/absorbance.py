@@ -20,20 +20,34 @@ def ratio(ref: float, ab: float, dark_ref: float, dark_abs: float) -> float:
     return (ab - dark_abs) / (ref - dark_ref)
 
 
-def spectrum(sample: list[dict], blank: list[dict], dark: dict) -> list[dict]:
+def spectrum(sample: list[dict], blank: list[dict], dark: dict, blank_dark: dict | None = None,
+             low=(), low_why: str = "", keep_missing: bool = False) -> list[dict]:
     """A per wavelength: `sample` and `blank` are points ({nm, ref_ua, abs_ua}, as `acquire.points` gives them),
-    `dark` one ({ref_ua, abs_ua}). Wavelengths in both only; a point whose ratio cannot be taken (a reading at or
-    below the dark's) gets A None and says why."""
+    `dark` the sample's dark ({ref_ua, abs_ua}), `blank_dark` the blank's (default: `dark`). When `keep_missing` is
+    False, wavelengths in both only; when True, every sample wavelength is kept (missing blank -> A None). Wavelengths
+    in `low` get A None with `low_why`; any point whose ratio cannot be taken (a reading at or below the dark's,
+    including a dark blank reference reading) gets A None and says why."""
     blanks = {p["nm"]: p for p in blank}
     dr, da = dark["ref_ua"], dark["abs_ua"]
+    bd = dark if blank_dark is None else blank_dark
+    bdr, bda = bd["ref_ua"], bd["abs_ua"]
     out = []
     for s in sample:
-        b = blanks.get(s["nm"])
-        if b is None:
+        nm = s["nm"]
+        b = blanks.get(nm)
+        if b is None and not keep_missing:
             continue
-        point = {"nm": s["nm"], "A": None}
+        point: dict = {"nm": nm, "A": None}
+        if nm in low:
+            point["why"] = low_why or "no absorbance here: the blank lets too little light through"
+            out.append(point)
+            continue
+        if b is None:
+            point["why"] = f"no absorbance here: {nm!r} not in blank"
+            out.append(point)
+            continue
         try:
-            t = ratio(s["ref_ua"], s["abs_ua"], dr, da) / ratio(b["ref_ua"], b["abs_ua"], dr, da)
+            t = ratio(s["ref_ua"], s["abs_ua"], dr, da) / ratio(b["ref_ua"], b["abs_ua"], bdr, bda)
             if t <= 0:
                 raise ValueError(f"transmittance {t:g}")
             point["A"] = -math.log10(t)

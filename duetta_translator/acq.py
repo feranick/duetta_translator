@@ -67,7 +67,7 @@ def _ccd(us: int, em_bandpass: float) -> dict:
 
 def _check_bandpass(*bps: float) -> None:
     for bp in bps:
-        if bp not in BANDPASSES:
+        if isinstance(bp, bool) or bp not in BANDPASSES:
             raise ValueError(f"band pass {bp} nm is not one of {BANDPASSES}")
 
 
@@ -127,6 +127,7 @@ def fluorescence_sets(ex_start: float, ex_end: float, ex_step: float, integratio
 def dark_set(integration_s: float, bandpass: float, method_index: int = 1, em_bandpass: float | None = None) -> dict:
     """The dark phase EzSpec measures with every run: excitation at 180 nm, emission shutter closed, one point. With
     em_bandpass (a fluorescence run's), the CCD reads too and `TIME_STEP` 0 replaces `WL_STEP` 1 (EzSpec's)."""
+    _check_bandpass(bandpass, *(() if em_bandpass is None else (em_bandpass,)))
     us = int(round(integration_s * 1e6))
     s = {"EXC_MONO": 180, "EXC_SLIT": _num(bandpass), "EXC_POL": "Open", "EMI_POL_1": "Open", "EMI_FW_1": "Open",
          "EXC_SHUTTER": "Open", "EMI_SHUTTER_1": "Closed", "SCAN_COUNT": 1, "ORDERSORT_ZONE": 2,

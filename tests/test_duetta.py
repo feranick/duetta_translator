@@ -76,3 +76,14 @@ def test_a_reading_from_a_request(icl, monkeypatch):
     assert st["state"] == "finished", st
     res = st["results"]["now"]
     assert res["lamp"] == "On" and res["excitation_wavelength_nm"] == 350.0 and "icl_parts" not in res
+
+
+def test_malformed_xml_in_status_and_snapshot_is_caught(icl):
+    icl({**READY, "inst_status": b"\r\n<instrument broken\r\n0\r\n"})
+    st = instrument.local().status()
+    assert st["reachable"] and not st["ready"] and "not valid XML" in st["why"]
+
+    icl({**READY, "inst_configuration": b"\r\n<instrument broken\r\n0\r\n"})
+    snap = instrument.local().snapshot()
+    assert snap["reachable"] and snap["ready"] and "not valid XML" in snap["configuration"]["error"]
+    assert snap["order_sorting_crossovers_nm"] == [700.0, 440.0]

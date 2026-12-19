@@ -34,3 +34,12 @@ def test_only_wavelengths_in_both():
     out = absorbance.spectrum([{"nm": 300.0, "ref_ua": 0.5, "abs_ua": 0.1}, {"nm": 302.0, "ref_ua": 0.5, "abs_ua": 0.1}],
                               [{"nm": 302.0, "ref_ua": 0.5, "abs_ua": 0.1}], DARK)
     assert [p["nm"] for p in out] == [302.0] and out[0]["A"] == pytest.approx(0.0)
+
+
+def test_dark_blank_reference_point_does_not_abort_spectrum():
+    blank_dark = {"ref_ua": 0.01, "abs_ua": 0.005}
+    sample = [{"nm": 260.0, "ref_ua": 0.5, "abs_ua": 0.2}, {"nm": 500.0, "ref_ua": 0.5, "abs_ua": 0.2}]
+    blank = [{"nm": 260.0, "ref_ua": 0.01, "abs_ua": 0.2}, {"nm": 500.0, "ref_ua": 0.5, "abs_ua": 0.2}]
+    out = absorbance.spectrum(sample, blank, DARK, blank_dark=blank_dark, keep_missing=True)
+    assert out[0]["nm"] == 260.0 and out[0]["A"] is None and "no absorbance" in out[0]["why"]
+    assert out[1]["nm"] == 500.0 and out[1]["A"] is not None

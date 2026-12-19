@@ -393,3 +393,137 @@ def test_view_keeps_the_scan_while_the_dark_is_read(tmp_path):
                         "expected": 1, "started": time.time(), "done": False})
     v = viewer.collect()
     assert "the dark" in v["title"] and v["series"][0]["x"] == [704, 702, 700, 698, 696]
+
+
+def test_dark_blank_reference_point_survives_in_sample_and_live_view(chat_answers, tmp_path):
+    from lab_translator import store
+    from duetta_translator import viewer
+    b = _yes(api.run_studies({"b": {"kind": "blank", "start_nm": 300, "end_nm": 304, "step_nm": 2, "label": "water"}},
+                             wait_s=0, inline=True))
+    bid = b["results"]["b"]["blank"]
+    bpath = spectra.blanks_dir() / f"{bid}.json"
+    bdata = store.read_json(bpath)
+    # force one point's reference detector equal to the blank's dark (would ZeroDivisionError before 2026.12.19.4)
+    bdata["points"][0]["ref_ua"] = bdata["dark"]["ref_ua"]
+    store.write_json(bpath, bdata)
+    s = _yes(api.run_studies({"s": {"kind": "absorbance", "blank": bid, "label": "A"}}, wait_s=0, inline=True))
+    assert s["state"] == "finished", s
+    sp = {p["nm"]: p["A"] for p in s["results"]["s"]["spectrum"]}
+    assert sp[304.0] is None and sp[302.0] is not None and sp[300.0] is not None
+    # live absorbance view still computes A for the good points instead of falling back to raw µA
+    measure.write_live({"kind": "absorbance", "label": "A", "phase": "scan", "blank": bid, "points": bdata["points"],
+                        "expected": 3, "started": time.time(), "done": False})
+    v = viewer.collect()
+    assert v["unit"] == "A" and len(v["series"][0]["x"]) == 2
+
+
+def test_bandpass_booleans_are_refused():
+    for study in (
+        {"kind": "blank", "start_nm": 300, "end_nm": 400, "band_pass_nm": True},
+        {"kind": "emission", "excitation_nm": 520, "em_start_nm": 540, "em_end_nm": 750, "ex_band_pass_nm": True},
+        {"kind": "emission", "excitation_nm": 520, "em_start_nm": 540, "em_end_nm": 750, "em_band_pass_nm": False},
+        {"kind": "eem", "ex_start_nm": 400, "ex_end_nm": 500, "em_start_nm": 450, "em_end_nm": 700, "ex_band_pass_nm": True},
+    ):
+        r = api.validate_request({"x": study})
+        assert not r["ok"], study
+    assert api.validate_request({"x": {"kind": "blank", "start_nm": 300, "end_nm": 400, "band_pass_nm": 5.0}})["ok"]
+
+
+def test_unreadable_lid_is_not_reported_as_lid_open(tmp_path):
+    f = _icl(["Idle"])
+    f.answers["inst_status"] = b"\r\n[E]: busy\r\n-127\r\n"
+    try:
+        with pytest.raises(RuntimeError, match="could not read the sample lid state"):
+            measure.run_phase(SETS, lambda: False, port=f.port, keeper=_keeper(tmp_path / "b.bin"))
+    finally:
+        f.close()
+    assert "inst_acqStart" not in f.seen
+
+    f2 = _icl(["Idle", "Prepped", "LMB_Running", "Idle"])
+    f2.answers["inst_status"] = [b"\r\n" + STATUS_XML + b"\r\n0\r\n", b"\r\n<instrument broken\r\n0\r\n"]
+    try:
+        with pytest.raises(RuntimeError, match="could not read the sample lid state"):
+            measure.run_phase(SETS, lambda: False, poll_s=0.01, port=f2.port, keeper=_keeper(tmp_path / "b.bin"))
+    finally:
+        f2.close()
+    assert "inst_acqStop" in f2.seen
+
+
+def test_stop_uses_fresh_client_when_socket_breaks_mid_scan(tmp_path, monkeypatch):
+    from duetta_translator import icl
+    f = _icl(["Idle", "Prepped", "LMB_Running", "Idle"])
+    orig_ask = icl.Client.ask
+    broken = {"done": False}
+
+    def flaky_ask(self, command, timeout_s=None):
+        if command == "inst_getInstState" and "inst_acqStart" in f.seen and not broken["done"]:
+            broken["done"] = True
+            raise icl.IclError("timed out mid-scan")
+        return orig_ask(self, command, timeout_s)
+
+    monkeypatch.setattr(icl.Client, "ask", flaky_ask)
+    try:
+        with pytest.raises(icl.IclError, match="timed out mid-scan"):
+            measure.run_phase(SETS, lambda: False, poll_s=0.01, port=f.port, keeper=_keeper(tmp_path / "b.bin"))
+    finally:
+        f.close()
+    assert "inst_acqStop" in f.seen
+
+
+def test_keeper_reconnect_keeps_note_closes_socket_and_avoids_same_second_collision(tmp_path, monkeypatch):
+    import socket
+    from lab_translator import store
+    srv = socket.socket()
+    srv.bind(("127.0.0.1", 0))
+    srv.listen()
+    port = srv.getsockname()[1]
+    accepted = []
+
+    def serve():
+        for i in range(2):
+            try:
+                c, _ = srv.accept()
+            except OSError:
+                return
+            accepted.append(c)
+            if i == 0:
+                c.close()                              # drop the first binary connection right away
+            else:
+                time.sleep(2)
+                c.close()
+    threading.Thread(target=serve, daemon=True).start()
+    monkeypatch.setattr(iclhost.time, "strftime", lambda fmt, *a: "binary_20261219_000000")
+    k = iclhost.Keeper(start=lambda: None, answers=lambda: "Idle", ezspec=lambda: [], port=port)
+    try:
+        st1 = k.tick()
+        first = k.channel
+        until(lambda: not first.alive, timeout=5)
+        assert first.sock.fileno() == -1               # dead socket closed on thread exit
+        st2 = k.tick()
+        assert "data channel lost" in st2["note"] and "taken again" in st2["note"]
+        assert st2["channel"]["file"] != st1["channel"]["file"] and st2["channel"]["file"].endswith("_02.bin")
+        st3 = k.tick()
+        assert st3["note"] == ""                       # cleared on the next healthy tick
+        writes = []
+        orig_write = store.write_json
+        monkeypatch.setattr(store, "write_json", lambda p, obj: (writes.append(obj.get("updated")), orig_write(p, obj)))
+        k.close()
+        assert writes == [0]                           # single write on close
+    finally:
+        for c in accepted:
+            try:
+                c.close()
+            except OSError:
+                pass
+        srv.close()
+
+
+def test_same_second_blanks_and_samples_do_not_collide(chat_answers, monkeypatch):
+    monkeypatch.setattr(spectra.time, "strftime", lambda fmt, *a: "20261219_000000")
+    b1 = _yes(api.run_studies({"b": {"kind": "blank", "start_nm": 300, "end_nm": 304}}, wait_s=0, inline=True))
+    b2 = _yes(api.run_studies({"b": {"kind": "blank", "start_nm": 300, "end_nm": 304}}, wait_s=0, inline=True))
+    assert b1["results"]["b"]["blank"] == "20261219_000000" and b2["results"]["b"]["blank"] == "20261219_000000_02"
+    assert spectra.find_blank(None)["id"] == "20261219_000000_02"
+    s1 = _yes(api.run_studies({"s": {"kind": "absorbance", "label": "A"}}, wait_s=0, inline=True))
+    s2 = _yes(api.run_studies({"s": {"kind": "absorbance", "label": "A"}}, wait_s=0, inline=True))
+    assert s1["results"]["s"]["file"] != s2["results"]["s"]["file"]

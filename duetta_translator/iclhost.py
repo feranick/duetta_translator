@@ -91,6 +91,17 @@ def _prune(keep: int = KEEP_FILES) -> None:
             pass
 
 
+def _unique_path(directory: Path, stem: str, suffix: str) -> Path:
+    """`directory / (stem + suffix)`, or with `_02`, `_03`, ... when that file already exists (same-second reconnects)."""
+    p = directory / f"{stem}{suffix}"
+    if not p.exists():
+        return p
+    n = 2
+    while (p := directory / f"{stem}_{n:02d}{suffix}").exists():
+        n += 1
+    return p
+
+
 class _Channel:
     """ICL's binary channel, held: every byte appended to `path` as it comes (a thread)."""
 
@@ -106,21 +117,27 @@ class _Channel:
         self.thread.start()
 
     def _run(self):
-        with open(self.path, "ab") as f:
-            while not self._stop.is_set():
-                try:
-                    b = self.sock.recv(65536)
-                except socket.timeout:
-                    continue
-                except OSError as ex:
-                    self.error = f"{type(ex).__name__}: {ex}"
-                    return
-                if not b:
-                    self.error = "ICL closed the binary channel"
-                    return
-                f.write(b)
-                f.flush()
-                self.bytes += len(b)
+        try:
+            with open(self.path, "ab") as f:
+                while not self._stop.is_set():
+                    try:
+                        b = self.sock.recv(65536)
+                    except socket.timeout:
+                        continue
+                    except OSError as ex:
+                        self.error = f"{type(ex).__name__}: {ex}"
+                        return
+                    if not b:
+                        self.error = "ICL closed the binary channel"
+                        return
+                    f.write(b)
+                    f.flush()
+                    self.bytes += len(b)
+        finally:
+            try:
+                self.sock.close()
+            except OSError:
+                pass
 
     @property
     def alive(self) -> bool:
@@ -174,21 +191,25 @@ class Keeper:
         state = self._answers()
         if state is None:
             self._drop("ICL does not answer")
-            if self.proc is not None and self.proc.poll() is None and time.time() - (self.started_at or 0) < 30:
+            if self.proc is not None and self.proc.poll() is None and time.monotonic() - (self.started_at or 0) < 30:
                 self.note = "ICL starting"
                 return
             self.proc = self._start()
-            self.started_at = time.time()
+            self.started_at = time.monotonic()
             self.note = "starting ICL"
             return
         self.state = state
         if self.channel is None or not self.channel.alive:
-            if self.channel is not None:
-                self.note = f"data channel lost ({self.channel.error}): taken again"
+            was_dead = self.channel is not None
+            lost = (self.channel.error or "closed") if was_dead else None
+            if was_dead:
+                self.channel.close()
             folder().mkdir(parents=True, exist_ok=True)
             _prune()
-            path = folder() / time.strftime("binary_%Y%m%d_%H%M%S.bin")
+            path = _unique_path(folder(), time.strftime("binary_%Y%m%d_%H%M%S"), ".bin")
             self.channel = _Channel(path, self._port)
+            self.note = f"data channel lost ({lost}): taken again" if was_dead else ""
+        else:
             self.note = ""
 
     def _drop(self, why: str):
@@ -196,9 +217,9 @@ class Keeper:
             self.channel.close()
             self.channel = None
 
-    def _write(self) -> dict:
+    def _write(self, updated: float | None = None) -> dict:
         ch = self.channel
-        st = {"updated": time.time(), "pid": os.getpid(), "note": self.note,
+        st = {"updated": time.time() if updated is None else updated, "pid": os.getpid(), "note": self.note,
               "ezspec": getattr(self, "ezspec", []), "icl_state": getattr(self, "state", None),
               "started_by_duettat": self.proc is not None and self.proc.poll() is None,
               "icl_pid": getattr(self.proc, "pid", None),
@@ -216,12 +237,7 @@ class Keeper:
         """The session window ends: the data channel let go (ICL itself stays: R10, it outlives a closed client)."""
         with self._lock:
             self._drop("the session window ended")
-            st = self._write()
-            st["updated"] = 0
-            try:
-                store.write_json(state_path(), st)
-            except OSError:
-                pass
+            self._write(updated=0)
 
 
 KEEPER = Keeper()

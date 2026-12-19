@@ -30,7 +30,14 @@ INVALID = [({"kind": "wait", "seconds": 0}, "seconds"),
            ({"kind": "wait", "seconds": 1, "speed": 2}, "unknown keys speed")]
 
 # Every number a chat can send, as (a study, its field): NaN and Infinity must be refused in each.
-NUMBERS = [(QUICK, "seconds")]
+_EM = {"kind": "emission", "excitation_nm": 520, "em_start_nm": 540, "em_end_nm": 750}
+_EEM = {"kind": "eem", "ex_start_nm": 400, "ex_end_nm": 600, "em_start_nm": 400, "em_end_nm": 750}
+NUMBERS = ([(QUICK, "seconds")]
+           + [(GO_AHEAD, k) for k in ("start_nm", "end_nm", "step_nm", "integration_s", "band_pass_nm")]
+           + [(_EM, k) for k in ("excitation_nm", "em_start_nm", "em_end_nm", "integration_s",
+                                 "ex_band_pass_nm", "em_band_pass_nm")]
+           + [(_EEM, k) for k in ("ex_start_nm", "ex_end_nm", "ex_step_nm", "em_start_nm", "em_end_nm",
+                                  "integration_s", "ex_band_pass_nm", "em_band_pass_nm")])
 
 # A limit set both by the profile (limits.<name>) and by the facility admin (a user's limits): a study within it, one
 # beyond it (but within the profile's default), and a part of the refusal.
