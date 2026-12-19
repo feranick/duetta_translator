@@ -47,13 +47,13 @@ def test_folders_find_ezspec_icl_its_settings_and_the_instrument_id(tmp_path):
     root = tmp_path / "Program Files"
     ez = root / "HORIBA Scientific" / "EzSpec"
     (ez / "instrument").mkdir(parents=True)
-    (ez / "instrument" / "id.txt").write_text("Duetta\n")
+    (ez / "instrument" / "id.txt").write_text("Duetta\n", encoding="utf-8")
     (ez / "launcher.exe").write_bytes(b"MZ")                          # EzSpec's program
     (ez / "icl.exe").write_bytes(b"MZ")
-    (ez / "icl_settings.ini").write_text("[remote]\nport=25000\n")
+    (ez / "icl_settings.ini").write_text("[remote]\nport=25000\n", encoding="utf-8")
     duettat = root / "duettat"                                          # duettat's own install: not HORIBA's
     duettat.mkdir()
-    (duettat / "connect.txt").write_text("x")
+    (duettat / "connect.txt").write_text("x", encoding="utf-8")
     (root / "Other Vendor").mkdir()
     (root / "Other Vendor" / "x.exe").write_bytes(b"MZ")
     f = discovery.folders([root, tmp_path / "missing"])

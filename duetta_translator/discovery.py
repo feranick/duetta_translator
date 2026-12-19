@@ -70,12 +70,12 @@ def folders(roots: list[Path] | None = None, depth: int = 4) -> dict:
         name = Path(f["path"]).name.lower()
         if name.endswith(".ini") and f.get("bytes", 1 << 20) <= 16384:            # ICL's, the service report's...
             try:
-                out.setdefault("settings", {})[f["path"]] = Path(f["path"]).read_text(errors="replace")
+                out.setdefault("settings", {})[f["path"]] = Path(f["path"]).read_text(encoding="locale", errors="replace")
             except OSError as ex:
                 out.setdefault("settings", {})[f["path"]] = f"error: {ex}"
         if f["path"].lower().endswith(os.sep + "id.txt") and f.get("bytes", 1 << 20) <= 4096:
             try:
-                out.setdefault("id_txt", {})[f["path"]] = Path(f["path"]).read_text(errors="replace").strip()
+                out.setdefault("id_txt", {})[f["path"]] = Path(f["path"]).read_text(encoding="locale", errors="replace").strip()
             except OSError as ex:
                 out.setdefault("id_txt", {})[f["path"]] = f"error: {ex}"
     return out

@@ -6,11 +6,9 @@
    "properties": {
     "kind": {
      "default": "",
-     "title": "Kind",
      "type": "string"
     }
    },
-   "title": "study_formatArguments",
    "type": "object"
   }
  },
@@ -21,7 +19,6 @@
    "properties": {
     "studies": {
      "additionalProperties": true,
-     "title": "Studies",
      "type": "object"
     },
     "order": {
@@ -36,14 +33,12 @@
        "type": "null"
       }
      ],
-     "default": null,
-     "title": "Order"
+     "default": null
     }
    },
    "required": [
     "studies"
    ],
-   "title": "validate_studiesArguments",
    "type": "object"
   }
  },
@@ -52,7 +47,6 @@
   "description": "The instrument now, read only: whether it can be reached, its state, and the request that holds it. Report\neach value as given and by itself: duettat does not know why a value is what it is, so never link two (a\ndetector's 0 \u00b5A is not 'expected' from a closed shutter: duettat does not say so).",
   "inputSchema": {
    "properties": {},
-   "title": "instrumentArguments",
    "type": "object"
   }
  },
@@ -63,7 +57,6 @@
    "properties": {
     "studies": {
      "additionalProperties": true,
-     "title": "Studies",
      "type": "object"
     },
     "order": {
@@ -78,19 +71,16 @@
        "type": "null"
       }
      ],
-     "default": null,
-     "title": "Order"
+     "default": null
     },
     "wait_s": {
      "default": 40,
-     "title": "Wait S",
      "type": "number"
     }
    },
    "required": [
     "studies"
    ],
-   "title": "run_studiesArguments",
    "type": "object"
   }
  },
@@ -100,19 +90,16 @@
   "inputSchema": {
    "properties": {
     "request": {
-     "title": "Request",
      "type": "string"
     },
     "wait_s": {
      "default": 40,
-     "title": "Wait S",
      "type": "number"
     }
    },
    "required": [
     "request"
    ],
-   "title": "study_statusArguments",
    "type": "object"
   }
  },
@@ -122,16 +109,13 @@
   "inputSchema": {
    "properties": {
     "request": {
-     "title": "Request",
      "type": "string"
     },
     "answer": {
-     "title": "Answer",
      "type": "string"
     },
     "question_id": {
      "default": "",
-     "title": "Question Id",
      "type": "string"
     }
    },
@@ -139,7 +123,6 @@
     "request",
     "answer"
    ],
-   "title": "confirmArguments",
    "type": "object"
   }
  },
@@ -149,14 +132,12 @@
   "inputSchema": {
    "properties": {
     "request": {
-     "title": "Request",
      "type": "string"
     }
    },
    "required": [
     "request"
    ],
-   "title": "cancelArguments",
    "type": "object"
   }
  },
@@ -165,7 +146,6 @@
   "description": "Recent requests (state, who, studies) and who holds the instrument.",
   "inputSchema": {
    "properties": {},
-   "title": "jobsArguments",
    "type": "object"
   }
  },
@@ -175,11 +155,9 @@
   "inputSchema": {
    "properties": {
     "request": {
-     "title": "Request",
      "type": "string"
     },
     "path": {
-     "title": "Path",
      "type": "string"
     }
    },
@@ -187,7 +165,6 @@
     "request",
     "path"
    ],
-   "title": "get_fileArguments",
    "type": "object"
   }
  }
