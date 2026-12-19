@@ -30,7 +30,6 @@ from pathlib import Path
 from lab_translator import winsetup as W
 
 MODULES = ["lab_translator", "duetta_translator", "mcp", "cryptography", "segno", "psutil", "filelock"]
-#           TEMPLATE: the instrument's own libraries too (numpy, its SDK...)
 NEEDS = ("The session window open at the PC (Start > duettat > duettat session, or `duettat bridge start` over SSH): "
          "it shows the requests, the go-ahead and STOP, and with EzSpec closed it runs ICL for duettat's measurements. "
          "Readings also work through EzSpec's own ICL (EzSpec open in its acquisition window, EZ clicked).")
@@ -45,9 +44,20 @@ def check(log: W.Log | None = None) -> bool:
 
 
 def instrument_checks(install_dir: Path, log: W.Log) -> None:
-    """TEMPLATE: the instrument's own checks and steps at install time: its software where duettat expects it, a
-    helper built against it (instront's Bluehill helper)... A missing piece is a warning (log.warn: the installer
-    finishes and says so), never a failure: duettat still runs on the simulator."""
+    """Checks for EzSpec's ICL and the Duetta's correction curves at install time. A missing piece is a warning
+    (log.warn: the installer finishes and says so), never a failure: duettat still runs on the simulator."""
+    from . import fluorescence, iclhost
+    exe = iclhost.find_exe()
+    if exe:
+        log(f"EzSpec ICL: {exe}")
+    else:
+        log.warn("EzSpec's icl.exe not found (install EzSpec or set DUETTAT_ICL_EXE; readings and measurements need it)")
+    corr = fluorescence.corrections_path()
+    if corr.is_file():
+        log(f"Duetta corrections: {corr}")
+    else:
+        log.warn(f"Duetta corrections not found at {corr} (open EzSpec once with the Duetta on, or set "
+                 "DUETTAT_CORRECTIONS; fluorescence measurements need it)")
 
 
 def connect_text(python: Path, on_path: bool, target: str | None = None) -> str:

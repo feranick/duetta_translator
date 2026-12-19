@@ -73,3 +73,14 @@ def test_live_collect_reads_binary_incrementally(tmp_path):
         fh.write(p1[10:])                                       # rest of second point arrives
     v2 = viewer.collect()
     assert v2["points"] == 2 and v2["series"][0]["x"] == [800.0, 798.0]
+
+
+def test_viewer_starts_without_importing_measure_or_instrument():
+    import subprocess
+    import sys
+    code = ("import sys; import duetta_translator.viewer; "
+            "print(sorted(m for m in ('duetta_translator.instrument', 'duetta_translator.measure') if m in sys.modules))")
+    out = subprocess.run([sys.executable, "-X", "utf8", "-c", code], capture_output=True, text=True,
+                         encoding="utf-8", timeout=30)
+    assert out.returncode == 0, out.stderr
+    assert out.stdout.strip() == "[]", out.stdout

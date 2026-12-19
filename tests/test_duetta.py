@@ -101,3 +101,27 @@ def test_status_and_snapshot_each_use_a_single_tcp_connection(icl, monkeypatch):
     snap = instrument.local().snapshot()
     assert snap["ready"] and snap["order_sorting_crossovers_nm"] == [700.0, 440.0]
     assert len(opens) == 1
+
+
+def test_config_settings_and_winsetup_instrument_checks(tmp_path, monkeypatch):
+    from lab_translator import winsetup as W
+    from duetta_translator import config, winsetup
+    missing_corr = tmp_path / "missing.ezspec_data"
+    monkeypatch.delenv("DUETTAT_ICL_EXE", raising=False)
+    monkeypatch.setenv("DUETTAT_CORRECTIONS", str(missing_corr))
+    monkeypatch.setenv("ProgramFiles", str(tmp_path))
+    monkeypatch.delenv("ProgramFiles(x86)", raising=False)
+    s = config.settings()
+    assert s["DUETTAT_ICL_EXE"] is None and s["DUETTAT_CORRECTIONS"] == str(missing_corr)
+    log = W.Log()
+    winsetup.instrument_checks(tmp_path, log)
+    assert len(log.warnings) == 2
+
+    exe = tmp_path / "icl.exe"
+    exe.write_bytes(b"MZ")
+    missing_corr.write_text("<FelixSessionData/>", encoding="utf-8")
+    monkeypatch.setenv("DUETTAT_ICL_EXE", str(exe))
+    assert config.settings()["DUETTAT_ICL_EXE"] == str(exe)
+    log2 = W.Log()
+    winsetup.instrument_checks(tmp_path, log2)
+    assert log2.warnings == []

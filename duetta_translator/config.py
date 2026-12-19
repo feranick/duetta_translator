@@ -9,6 +9,8 @@
 | DUETTAT_FACILITY | the facility folder (labt: policy, usage, the shared profile and lock) | %ProgramData%\\duettat on Windows |
 | DUETTAT_ACCESS | `user`: this process is a facility user whatever its account (an admin's test entry; labt reads it) | unset |
 | DUETTAT_BRIDGE_DIR | the desktop-session bridge's folder (labt's bridge: commands, answers, heartbeat) | $HOME/bridge; on a facility PC live\\bridge |
+| DUETTAT_ICL_EXE | path to EzSpec's `icl.exe` (override for non-standard installs) | searched under Program Files |
+| DUETTAT_CORRECTIONS | path to EzSpec's `corrections.ezspec_data` (fluorescence corrections) | `C:\\ProgramData\\HORIBA Scientific\\EzSpec\\instrument\\corrections.ezspec_data` |
 """
 from __future__ import annotations
 
@@ -16,6 +18,7 @@ import os
 from pathlib import Path
 
 MODES = ("instrument", "sim")
+CORRECTIONS = Path(r"C:\ProgramData\HORIBA Scientific\EzSpec\instrument\corrections.ezspec_data")
 
 
 def _path(var: str, default: Path) -> Path:
@@ -82,8 +85,19 @@ def bridge_dir() -> Path:
     return _path("DUETTAT_BRIDGE_DIR", default)
 
 
+def icl_exe() -> str | None:
+    """Override path to EzSpec's icl.exe (DUETTAT_ICL_EXE), or None to search Program Files."""
+    return os.environ.get("DUETTAT_ICL_EXE", "").strip() or None
+
+
+def corrections_path() -> Path:
+    """EzSpec's Duetta correction curves (DUETTAT_CORRECTIONS, else EzSpec's ProgramData path)."""
+    return _path("DUETTAT_CORRECTIONS", CORRECTIONS)
+
+
 def settings() -> dict:
     return {"DUETTAT_MODE": mode(), "DUETTAT_HOME": str(home()), "DUETTAT_OUT": str(out_dir()),
             "DUETTAT_PROFILE": str(profile_path()),
             "DUETTAT_FACILITY": str(facility_dir()) if facility_dir() else None, "facility": facility_active(),
-            "DUETTAT_BRIDGE_DIR": str(bridge_dir())}
+            "DUETTAT_BRIDGE_DIR": str(bridge_dir()), "DUETTAT_ICL_EXE": icl_exe(),
+            "DUETTAT_CORRECTIONS": str(corrections_path())}

@@ -1,10 +1,9 @@
 """discovery.py: what `duettat probe` reports of the PC, and of ICL when it answers."""
 import socket
-import threading
 
 import pytest
 
-from duetta_translator import discovery, instrument
+from duetta_translator import discovery
 
 
 @pytest.fixture
@@ -77,17 +76,6 @@ def test_inventory_asks_icl_and_keeps_each_part_apart(fake_icl, monkeypatch):
 def test_processes_leave_out_duettat_itself():
     import os
     assert all(p["pid"] != os.getpid() and not p["name"].lower().startswith("duettat") for p in discovery.processes())
-
-
-def test_status_sees_ezspec_by_its_launcher_and_icl(monkeypatch):
-    procs = [{"name": "developermode.exe", "exe": r"C:\\Program Files\\HORIBA Scientific\\EzSpec\\developermode.exe", "pid": 3},
-             {"name": "launcher.exe", "exe": r"C:\Program Files\HORIBA Scientific\EzSpec\launcher.exe", "pid": 1},
-             {"name": "icl.exe", "exe": r"C:\Program Files\HORIBA Scientific\EzSpec\icl.exe", "pid": 2}]
-    monkeypatch.setattr(discovery, "processes", lambda ports=True: procs)
-    b = discovery.brief()
-    assert b["ezspec_running"] and b["icl_running"]
-    monkeypatch.setattr(discovery, "processes", lambda ports=True: procs[2:])
-    assert not discovery.brief()["ezspec_running"]
 
 
 def test_the_duetta_s_usb_device_is_told_apart_present_or_not(monkeypatch):

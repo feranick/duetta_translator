@@ -23,7 +23,7 @@ from pathlib import Path
 
 from lab_translator import store
 
-from . import acquire, measure, spectra
+from . import acquire, iclhost, spectra
 
 _EMPTY = {"title": "no spectrum yet", "series": [], "points": 0, "live": False}
 _FILE_CACHE: tuple[tuple, dict] | None = None
@@ -248,10 +248,11 @@ def _newest_csv() -> Path | None:
 
 def collect() -> dict:
     """What the window draws now: the running phase (live) when one is, else the newest finished spectrum."""
-    info = store.read_json(measure.live_path()) or {}
+    lpath = iclhost.live_path()
+    info = store.read_json(lpath) or {}
     if info and not info.get("done") and time.time() - float(info.get("updated") or 0) < 3600:
         if info.get("phase") == "dark":                  # its one point: the scan just measured stays drawn
-            scan = store.read_json(measure.live_path().with_name("live_scan.json")) or {}
+            scan = store.read_json(lpath.with_name("live_scan.json")) or {}
             if scan and scan.get("label") == info.get("label"):
                 v = _series_live({**scan, "done": True})
                 return {**v, "title": f"{scan.get('label')}: the dark (measuring), after its scan",

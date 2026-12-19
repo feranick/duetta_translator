@@ -5,8 +5,7 @@ import time
 
 import pytest
 
-from conftest import until
-from duetta_translator import acq, acquire, api, fluorescence, instrument, measure, studies
+from duetta_translator import acq, acquire, api, fluorescence, instrument, measure
 from test_measure import _feed, _icl, _keeper, _packet, _yes
 
 # EzSpec.log's sets (Sample A_EM_2026-12-17T15-14-18, Sample A_EEM_2026-12-17T15-20-34), as icl-acquire --from-log

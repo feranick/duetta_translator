@@ -250,7 +250,6 @@ def initialize(person_present: bool, timeout_s: float = 120.0, poll_s: float = 2
     home: TESTING.md R7), for ICL started alone (option 2). Sent only with a person at the Duetta (`--yes`), EzSpec
     closed (it drives its own ICL: use its EZ there), and ICL not yet initialized ("Unknown"); then ICL's state read
     every poll_s until it leaves "Initializing" (or timeout_s), each change with its time."""
-    import time
     if not person_present:
         return {"ok": False, "errors": ["inst_initialize moves the Duetta's motors: give --yes only with a person at "
                                         "the Duetta and the sample lid closed"]}

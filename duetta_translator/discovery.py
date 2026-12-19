@@ -182,14 +182,3 @@ def inventory() -> dict:
             "duetta_usb": {"known": bool(duetta), "present": any(d.get("Present") for d in duetta)},
             "icl": _part(icl),
             "other_ports": [_part(icl, port, "127.0.0.1", ()) for port in ports if port not in (ICL_PORT, ICL_PORT + 1)]}
-
-
-def brief() -> dict:
-    """A cheap summary for status() (the session window reads it every few seconds): processes only, no ports."""
-    procs = _part(processes, False)
-    if not isinstance(procs, list):
-        return {"processes_error": procs.get("error")}
-    return {"ezspec_running": any(EZSPEC_EXE.search(p.get("exe") or "") or re.search(r"ezspec", p["name"], re.I)
-                                  for p in procs),
-            "icl_running": any(p["name"].lower() == "icl.exe" for p in procs),
-            "horiba_processes": sorted({p["name"] for p in procs})}

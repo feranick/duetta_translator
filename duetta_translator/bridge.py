@@ -115,7 +115,6 @@ def host():
     """The bridge as the session window hosts it (labt's bridge.Host): ending waits for a running request."""
     from lab_translator import bridge
     from lab_translator.lock import InstrumentLock
-    from . import instrument
     return bridge.Host(make(kind="session"), holding=lambda: InstrumentLock(config.lock_path()).holder(),
                        on_end=_end)                      # the data channel and what local() held, once it stopped
 

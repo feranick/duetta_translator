@@ -41,6 +41,10 @@ def state_path() -> Path:
     return folder() / "keeper.json"
 
 
+def live_path() -> Path:
+    return folder() / "live.json"
+
+
 def read_state() -> dict:
     """keeper.json, with `fresh` (written within FRESH_S: a session window keeps ICL now)."""
     st = store.read_json(state_path()) or {}
@@ -50,7 +54,7 @@ def read_state() -> dict:
 
 def find_exe() -> str | None:
     """EzSpec's icl.exe (DUETTAT_ICL_EXE, else under Program Files: C:\\Program Files\\HORIBA Scientific\\EzSpec)."""
-    env = os.environ.get("DUETTAT_ICL_EXE")
+    env = config.icl_exe()
     if env and Path(env).is_file():
         return env
     roots = [r for r in (os.environ.get("ProgramFiles"), os.environ.get("ProgramFiles(x86)"), r"C:\Program Files") if r]

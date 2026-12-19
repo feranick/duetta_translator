@@ -17,11 +17,11 @@ emission range plus those within 0.6 nm of its ends (both runs' first and last p
 from __future__ import annotations
 
 import bisect
-import os
 import xml.etree.ElementTree as ET
 from operator import itemgetter
 from pathlib import Path
 
+from . import config
 from .acquire import SATURATED
 
 _X = itemgetter(0)
@@ -29,13 +29,13 @@ _CURVE_CACHE: dict[Path, tuple[tuple[int, int], dict[str, list[tuple[float, floa
 
 # Where EzSpec keeps the Duetta's corrections at the PC (its EzSpec.log: "copying instrument file from
 # C:/ProgramData/HORIBA Scientific/EzSpec/instrument/corrections.ezspec_data"); DUETTAT_CORRECTIONS overrides.
-CORRECTIONS = Path(r"C:\ProgramData\HORIBA Scientific\EzSpec\instrument\corrections.ezspec_data")
+CORRECTIONS = config.CORRECTIONS
 EDGE_NM = 0.6                   # pixels this far beyond the range's ends are kept (EzSpec's, from its two runs)
 UNIT = "counts/µA"             # the CCD's counts over the reference detector's µA, corrected (EzSpec's numbers)
 
 
 def corrections_path() -> Path:
-    return Path(os.environ.get("DUETTAT_CORRECTIONS") or CORRECTIONS)
+    return config.corrections_path()
 
 
 def read_curves(path: Path) -> dict[str, list[tuple[float, float]]]:

@@ -61,7 +61,7 @@ def ready_icl(stopped, keeper=iclhost.read_state) -> dict:
     return k
 
 
-def initialize(c: icl.Client, stopped, timeout_s: float = 120.0, poll_s: float = 1.0, say=print) -> dict:
+def initialize(c: icl.Client, stopped, timeout_s: float = 120.0, poll_s: float = 1.0) -> dict:
     """inst_initialize when ICL is not initialized ("Unknown"); its state followed to Idle."""
     r = c.ask("inst_initialize")
     if not r.ok:
@@ -144,7 +144,7 @@ def fresh_channel(init_started: float, idle_at: float, stopped, keeper=iclhost.r
 
 
 def live_path() -> Path:
-    return iclhost.folder() / "live.json"
+    return iclhost.live_path()
 
 
 def write_live(info: dict) -> None:
